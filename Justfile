@@ -9,6 +9,13 @@ sync:
 install-kernel:
   uv run -m ipykernel install --user --name aare-forecast
 
+# create an isolated herdr worktree workspace for a feature branch, then `uv sync` in its first pane
+[group('setup')]
+worktree branch base='main':
+  herdr worktree create --cwd . --branch {{branch}} --base {{base}} --focus \
+    | jq -r '.result.root_pane.pane_id' \
+    | xargs -I{} herdr pane run {} "uv sync --all-packages"
+
 [group('dev')]
 repro *FLAGS:
   uv run dvc repro {{FLAGS}}

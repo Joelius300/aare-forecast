@@ -7,11 +7,12 @@ import numpy as np
 import pandas as pd
 from darts import TimeSeries
 from darts.models.forecasting.forecasting_model import ForecastingModel, GlobalForecastingModel
+from darts.utils.missing_values import extract_subseries
 from darts.utils.ts_utils import retain_period_common_to_all
 
 from aare.constants import TIME
-from aare_train.compat.types import ExtremeLags
 from aare.pd_utils import ensure_frame
+from aare_train.compat.types import ExtremeLags
 
 logger = logging.getLogger(__name__)
 
@@ -181,3 +182,13 @@ def assert_no_past_cov_leak(model: ForecastingModel, horizon: int):
     """
     if (ocl := model.output_chunk_length or 0) < horizon:
         raise ValueError(f"Past covariates require output_chunk_length >= horizon ({horizon}), got {ocl}")
+
+
+def split_on_gaps(series: TimeSeries) -> list[TimeSeries]:
+    """Split a series into subseries without any NaNs, i.e. a NaN in a single component is already a gap."""
+    # darts 0.48 raises if only some components are NaN at the start or end, because it just strips timestamps where all
+    # of them are. Fixed on darts master, so this can be replaced with extract_subseries once that's released.
+    if np.isnan(series.all_values(copy=False)).any(axis=(1, 2)).all():
+        return []  # no complete timestamp at all, strip can't deal with that
+
+    return extract_subseries(series.strip(how="any"), mode="any")

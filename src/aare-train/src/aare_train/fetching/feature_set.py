@@ -3,13 +3,12 @@ from collections.abc import Mapping
 from datetime import datetime
 
 import darts
+import pandas as pd
 from darts import TimeSeries
-from darts.utils.missing_values import extract_subseries
 from darts.utils.ts_utils import retain_period_common_to_all
 
-import pandas as pd
-
 from aare.data_source import DataSource
+from aare_train.darts_utils import split_on_gaps
 from aare_train.features.base.feature import Feature
 from aare_train.fetching.inputs import feature_frame, fetch_inputs
 from aare_train.params import SplitParams
@@ -86,7 +85,7 @@ class FeatureSet:
         wide = darts.concatenate(components, axis="component")
 
         # split into a list of TimeSeries (subseries) with all the same components but sliced to be non-overlapping periods without NaNs
-        subs = extract_subseries(wide, mode="any")
+        subs = split_on_gaps(wide)
 
         # make sure all splits contain at least min_len data points
         # also fixes the very weird case where splitting on gaps results in 0-length subseries ?!

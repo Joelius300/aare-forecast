@@ -1,27 +1,25 @@
 import itertools
 import json
-import pickle
-from datetime import tzinfo
 import logging
-from typing import Literal, overload
+import pickle
 from collections.abc import Sequence
-
-import pandas as pd
+from datetime import tzinfo
+from typing import Literal, overload
 
 import numpy as np
+import pandas as pd
 from darts import TimeSeries
 from darts.models.forecasting.forecasting_model import ForecastingModel
-from darts.utils.missing_values import extract_subseries
 from pandas import DataFrame
 
-from aare_train.compat.types import DataTransformers
-from aare_train.evaluation.eval_forecast import EvalForecast
-from aare_train.evaluation.forecast_samples import ForecastSamples
-from aare_train.evaluation.eval_metric import EvalMetric
-from aare_train.evaluation.historical_forecasts import historical_forecasts
-from aare_train.paths import METRICS_FOLDER, FORECAST_SAMPLES_FOLDER
 from aare.pd_utils import relocalize_times
-from aare_train.darts_utils import assert_no_past_cov_leak, get_context_len
+from aare_train.compat.types import DataTransformers
+from aare_train.darts_utils import assert_no_past_cov_leak, get_context_len, split_on_gaps
+from aare_train.evaluation.eval_forecast import EvalForecast
+from aare_train.evaluation.eval_metric import EvalMetric
+from aare_train.evaluation.forecast_samples import ForecastSamples
+from aare_train.evaluation.historical_forecasts import historical_forecasts
+from aare_train.paths import FORECAST_SAMPLES_FOLDER, METRICS_FOLDER
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +99,7 @@ def evaluate_model(
 ) -> tuple[EvalMetric, ForecastSamples] | tuple[EvalMetric, ForecastSamples, pd.DataFrame]:
     """
     Evaluates a forecasting model on a validation series with a specified stride and forecast horizon.
-    Pass a list of subseries without NaNs. If passing a single series, it will be split using extract_subseries.
+    Pass a list of subseries without NaNs. If passing a single series, it will be split using split_on_gaps.
     Horizon and stride are in steps of the series' resolution, min_lookback_hours is always in hours.
 
     The covariates don't need to be sliced exactly, it will use the overlap of the val_subs with the covariates.
@@ -128,7 +126,7 @@ def evaluate_model(
         if past_cov is not None or future_cov is not None:
             logger.warning("Passed covariates but not val_subs, so splits will most likely be incompatible!")
 
-        val_subs = extract_subseries(val, mode="any")
+        val_subs = split_on_gaps(val)
     else:
         assert isinstance(val, list), "val must be a list or a TimeSeries"
         val_subs = val

@@ -58,7 +58,7 @@ class EvalForecast:
         self,
         actual_full: TimeSeries | Sequence[TimeSeries],
         forecast: TimeSeries,
-        lookback_hours: int,
+        lookback: Timedelta,
         metrics: Optional[EvalMetric] = None,
         add_metrics=True,
         future_cov: TimeSeries | Sequence[TimeSeries] | None = None,
@@ -67,8 +67,8 @@ class EvalForecast:
         Pulls the actual data out of all_data according to the period of the forecast plus some lookback period.
         Optionally calculates metrics for this specific forecast period.
         """
-        assert lookback_hours >= 0, "lookback_hours must be positive"
-        self.lookback = cast(Timedelta, Timedelta(hours=lookback_hours))  # cannot be NaT
+        assert lookback >= Timedelta(0), "lookback must be positive"
+        self.lookback = lookback
         pred_start = cast(Timestamp, forecast.start_time())
         start, end = pred_start - self.lookback, forecast.end_time()
         assert isinstance(end, Timestamp), "Passed forecast TimeSeries with range index?!"

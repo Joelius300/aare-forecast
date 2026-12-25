@@ -102,6 +102,7 @@ def evaluate_model(
     """
     Evaluates a forecasting model on a validation series with a specified stride and forecast horizon.
     Pass a list of subseries without NaNs. If passing a single series, it will be split using extract_subseries.
+    Horizon and stride are in steps of the series' resolution, min_lookback_hours is always in hours.
 
     The covariates don't need to be sliced exactly, it will use the overlap of the val_subs with the covariates.
     If the future_cov has gaps, make sure that you pass val_subs with only subs where the future_cov has complete data.
@@ -159,12 +160,11 @@ def evaluate_model(
         month_filter=month_filter,
     )
 
-    lookback_hours = max(get_context_len(model), min_lookback_hours)
+    # context length is in steps, so it only equals hours if the resolution is 1h
+    context = get_context_len(model) * pd.Timedelta(val_subs[0].freq)  # pyright: ignore[reportArgumentType]
+    lookback = max(context, pd.Timedelta(hours=min_lookback_hours))
     sample = ForecastSamples(
-        *(
-            EvalForecast(val, fc, lookback_hours, EvalMetric.from_row(fc_m), future_cov=future_cov)
-            for fc, fc_m in samples
-        )
+        *(EvalForecast(val, fc, lookback, EvalMetric.from_row(fc_m), future_cov=future_cov) for fc, fc_m in samples)
     )
 
     if get_raw:
@@ -221,6 +221,15 @@ def add_base_errors(hf_df: DataFrame):
     hf_df["dpd"] = get_dpd(hf_df)
 
 
+def get_month_mask(metric_df: pd.DataFrame, month_filter: tuple[int, int]) -> pd.Series:
+    """Boolean mask for the forecasts that start and end within the months (inclusive). Needs 'start' and 'end'."""
+    filter_start_month, filter_end_month = month_filter
+    start_months = metric_df["start"].dt.month
+    end_months = metric_df["end"].dt.month
+    # make sure to also exclude those that start in december and end in january with the end >= start clause
+    return (start_months >= filter_start_month) & (end_months <= filter_end_month) & (end_months >= start_months)
+
+
 def get_median_and_samples(
     hf: list[TimeSeries],
     metric_df: pd.DataFrame,
@@ -233,14 +242,7 @@ def get_median_and_samples(
     assert len(hf) == metric_df.shape[0], "historical forecast don't match metric df"
 
     if month_filter:
-        # only look at forecasts that start and end within the season
-        filter_start_month, filter_end_month = month_filter
-        start_months = metric_df["start"].dt.month
-        end_months = metric_df["end"].dt.month
-        # make sure to also exclude those that start in december and end in january with the end >= start clause
-        month_idx = (
-            (start_months >= filter_start_month) & (end_months <= filter_end_month) & (end_months >= start_months)
-        )
+        month_idx = get_month_mask(metric_df, month_filter)
         # select from df and list based on boolean index
         metric_df = metric_df[month_idx]
         hf = list(itertools.compress(hf, month_idx))

@@ -7,13 +7,13 @@ import pandas as pd
 from darts import TimeSeries
 from darts.utils.ts_utils import retain_period_common_to_all
 
-from aare.constants import TIME
-from aare.data_source import MEASURED, DataSource, Period
+from aare.data_source import FORECAST, MEASURED, DataSource
 from aare_train.compat.types import DataTransformers, ExtremeLags
 from aare_train.features.base.feature import Feature
 from aare_train.features.registry import FEATURES
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
 from aare_train.fetching.inputs import feature_frame, fetch_inputs, required_sources
+from aare_train.storage.model import get_required_sources
 from oraku_forecast.data.inference_data import InferenceData
 
 # how many extra hours to fetch to be sure we got everything
@@ -42,30 +42,31 @@ def get_inference_data(
     # output chunk len < our desired horizon, then we would need the _past_ covariate ALSO into the future, which is
     # nonsense. So either use future cov, use a model that outputs enough data points that no AR is needed, or turn
     # past cov into an extra AR target.
-    groups: dict[str, tuple[list[Feature], datetime]] = {}
-    for key, names, min_lag in (
-        ("series", features["targets"], min_target_lag),
-        ("past_covariates", features.get("past"), min_past_lag),
-        ("future_covariates", features.get("future"), min_future_lag),
+    #
+    # targets and past covariates end at run_ts, so features that are 'measured then forecast' only get measurements.
+    # models with a large output chunk length may need future covariates beyond the horizon.
+    forecast_end = run_ts + timedelta(hours=horizon + max(max_future_lag or 0, 0) + EXTRA_HOURS)
+    series: dict[str, TimeSeries] = {}
+    for key, names, min_lag, end in (
+        ("series", features["targets"], min_target_lag, run_ts),
+        ("past_covariates", features.get("past"), min_past_lag, run_ts),
+        ("future_covariates", features.get("future"), min_future_lag, forecast_end),
     ):
         if names:
             assert min_lag is not None, f"Model has features for '{key}', but doesn't use any lags of it"
-            groups[key] = ([FEATURES[name] for name in names], _get_start(run_ts, min_lag))
+            group = [FEATURES[name] for name in names]
+            if key == "future_covariates":
+                _assert_future_is_forecast(group)
 
-    _assert_future_is_forecast(groups)
-
-    # models with a large output chunk length may need future covariates beyond the horizon
-    forecast_end = run_ts + timedelta(hours=horizon + max(max_future_lag or 0, 0) + EXTRA_HOURS)
-    periods: dict[str, Period] = {}
-    for source in required_sources(f for group, _ in groups.values() for f in group):
-        start = min(start for group, start in groups.values() if source in required_sources(group))
-        periods[source] = (start, run_ts if source == MEASURED else forecast_end)
-
-    frames = fetch_inputs([f for group, _ in groups.values() for f in group], sources, periods, as_of)
-
-    series = {key: _prepare_series(group, frames, start) for key, (group, start) in groups.items()}
+            frames = fetch_inputs(group, sources, (_get_start(run_ts, min_lag), end), as_of)
+            series[key] = _prepare_series(group, frames)
 
     return cast(InferenceData, series)  # pyright: ignore[reportInvalidCast]
+
+
+def needs_forecast(features: FeatureIdentifiers) -> bool:
+    """Whether forecasts are used during inference. Targets and past covariates only do if it's explicitly requested."""
+    return bool(features.get("future")) or FORECAST in get_required_sources(features)
 
 
 def _get_start(run_ts: datetime, min_lag: int) -> datetime:
@@ -77,18 +78,15 @@ def _get_start(run_ts: datetime, min_lag: int) -> datetime:
     return run_ts - timedelta(hours=abs(min_lag) + EXTRA_HOURS)
 
 
-def _assert_future_is_forecast(groups: Mapping[str, tuple[list[Feature], datetime]]):
-    future_features, _ = groups.get("future_covariates", ([], None))
-    for feature in future_features:
+def _assert_future_is_forecast(features: list[Feature]):
+    for feature in features:
         if MEASURED in required_sources([feature]):
             raise ValueError(
                 f"'{feature.name}' can't be a future covariate during inference because it only consists of measurements"
             )
 
 
-def _prepare_series(features: list[Feature], frames: Mapping[str, pd.DataFrame], start: datetime) -> TimeSeries:
-    # frames may go back further than needed if another feature group uses the same source
-    frames = {source: df[df[TIME] >= start] for source, df in frames.items()}
+def _prepare_series(features: list[Feature], frames: Mapping[str, pd.DataFrame]) -> TimeSeries:
     # Influx also returns a data point at the very end that's basically at run_ts. feature_frame resamples, so it is
     # dropped in favor of the last full hour. Could also merge it into the next one with mean, but while that would
     # probably increase accuracy at 08:50, it might decrease it at 08:10. For the sake of transparency and simplicity,

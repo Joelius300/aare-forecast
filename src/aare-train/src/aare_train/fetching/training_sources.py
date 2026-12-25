@@ -1,8 +1,9 @@
 from pathlib import Path
 
 from aare.data_source import FORECAST, MEASURED, MEASURED_THEN_FORECAST, DataSource
-from aare.forecast_source import ForecastAgg, ParquetSource, latest_run
+from aare.forecast_source import ForecastAgg, latest_run
 from aare.locations import METEOTEST_LOCATIONS
+from aare.parquet_source import ParquetSource
 from aare_influx.remote_existenz_store import RemoteExistenzStore
 
 

@@ -1,7 +1,7 @@
 from typing_extensions import override
 from aare_train.features.base.feature import Feature
 from aare_train.preparation import interpolate_continuous, remove_outliers, remove_period
-from aare.data_source import MEASURED_THEN_FORECAST
+from aare.data_source import MEASURED_THEN_FORECAST, Input
 from aare.field_request import FieldRequest
 from aare_train.darts_utils import to_ts
 from darts import TimeSeries
@@ -11,15 +11,12 @@ from pandas import DataFrame
 
 class Wind(Feature):
     NAME = "wind"
-    DEFAULT_SOURCE = MEASURED_THEN_FORECAST
 
-    def __init__(self, loc: str, source: str | None = None):
+    def __init__(self, loc: str, source: str = MEASURED_THEN_FORECAST):
         # TODO think about agg_fn
         self.dir_field = FieldRequest("smn", "dd", "1h", "mean", loc)
         self.mag_field = FieldRequest("smn", "ff", "1h", "mean", loc)
-        super().__init__(
-            self.loc_name(loc, source), [self.input(self.dir_field, source), self.input(self.mag_field, source)]
-        )
+        super().__init__(self.loc_name(loc, source), [Input(self.dir_field, source), Input(self.mag_field, source)])
         self.loc = loc
         self._source_suffix = self.source_suffix(source)
 

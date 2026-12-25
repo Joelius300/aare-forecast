@@ -78,14 +78,14 @@ async def main_unwrapped(args: CliArgs):
     set_params_file(model_meta["params_path"])
     logger.info(f"Loaded model, scalers and params from '{args.model_path}'")
 
-    # concrete data sources used as model inputs, they are only queried if the model needs them
-    measured = RemoteExistenzStore()
-    forecast_source = ForecastTableSource(args.connection_string, FORECAST_SOURCE_NAME, METEOTEST_LOCATIONS)
-    # fail early if the model needs something we don't provide. older models don't have their sources in the metadata.
-    needed_sources = set(model_meta.get("sources") or get_required_sources(model_meta["features"]))
-    assert_sources_wired(needed_sources, build_inference_sources(measured, forecast_source, now))
-
     async with init_db_pool(args.connection_string) as conn_pool:
+        # concrete data sources used as model inputs, they are only queried if the model needs them
+        measured = RemoteExistenzStore()
+        forecast_source = ForecastTableSource(conn_pool, FORECAST_SOURCE_NAME, METEOTEST_LOCATIONS)
+        # fail early if the model needs something we don't provide. older models don't have their sources in the metadata.
+        needed_sources = set(model_meta.get("sources") or get_required_sources(model_meta["features"]))
+        assert_sources_wired(needed_sources, build_inference_sources(measured, forecast_source, now))
+
         # initialize metadata store on db if not in a simulation. could be extended to log simulation metadata too.
         metadata_table = ForecastMetaTable(conn_pool) if not simulation else None
         if metadata_table is not None:
@@ -225,7 +225,10 @@ async def make_forecast(
     # compile inference data. during live inference, always use the latest data
     sources = build_inference_sources(measured, forecast_source, run_ts)
     as_of = run_ts if simulation else None
-    data = get_inference_data(model_meta["features"], model.extreme_lags, sources, run_ts, horizon, as_of)
+    # data sources are synchronous, so use a thread to not block the event loop
+    data = await asyncio.to_thread(
+        get_inference_data, model_meta["features"], model.extreme_lags, sources, run_ts, horizon, as_of
+    )
     data = scale_inference_data(data, scalers)
 
     # actually make forecast with loaded model

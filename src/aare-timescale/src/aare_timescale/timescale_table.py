@@ -2,12 +2,12 @@ import logging
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 
-from aare_timescale.timescale import make_hypertable
 import pandas as pd
 from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
 from aare_timescale.postgres import copy_from_df, copy_to_df
+from aare_timescale.timescale import make_hypertable
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,6 @@ class TimescaleTable(ABC):
         THIS FUNCTION MUST BE IDEMPOTENT (can be executed multiple times without side effects).
         """
         # If a new column is added, it should be done with something like 'alter add if not exists'.
-        pass
 
     async def insert(self, df: pd.DataFrame):
         to_store = self._align_columns(df)

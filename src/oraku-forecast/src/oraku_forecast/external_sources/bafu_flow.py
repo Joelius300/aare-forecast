@@ -1,14 +1,14 @@
 import asyncio
-from datetime import timedelta
 import logging
 from collections.abc import Sequence
-from typing import final, cast, override
+from datetime import timedelta
+from typing import cast, final, override
 
-from aare.pd_utils import join_many
-from aare.utils import trav
 import httpx
 import pandas as pd
 
+from aare.pd_utils import join_many
+from aare.utils import trav
 from oraku_forecast.external_sources.external_source import ExternalSource
 
 logger = logging.getLogger(__name__)

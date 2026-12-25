@@ -1,21 +1,21 @@
 import argparse
-from pathlib import Path
+import logging
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-import logging
+from pathlib import Path
 
-from aare.constants import RANDOM_SEED
-from aare_train.cli.parsing import parse_features, parse_hyperparameters
-from aare_train.models.registry import MODEL_TYPES, MODEL_TRAINERS
-from aare_train.fetching.training_sources import build_training_sources
-from aare_train.params import read_params
 import matplotlib.pyplot as plt
 import mlflow
 import torch
 from lightning_fabric import seed_everything
 
+from aare.constants import RANDOM_SEED
+from aare_train.cli.parsing import parse_features, parse_hyperparameters
+from aare_train.fetching.training_sources import build_training_sources
+from aare_train.models.registry import MODEL_TRAINERS, MODEL_TYPES
+from aare_train.params import read_params
 from aare_train.storage.model import model_exists, save_model
 
 logger = logging.getLogger(__name__)

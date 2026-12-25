@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import TypedDict, NotRequired
+from typing import NotRequired, TypedDict
 
 
 class FeatureIdentifiers(TypedDict):

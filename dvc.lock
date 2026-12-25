@@ -23,16 +23,16 @@ stages:
     outs:
     - path: data/forecast_samples/LOCF.pkl
       hash: md5
-      md5: b773b64036fb5e19e1984cf887a2316c
-      size: 10627
+      md5: 209297acdfad4b57f80389bddd42858f
+      size: 10814
     - path: data/forecast_samples/MEAN.pkl
       hash: md5
-      md5: d24f601d05491b5ff4f858ee58a9c13a
-      size: 15867
+      md5: 5a2d53593624cb6af24a319d584de243
+      size: 16048
     - path: data/forecast_samples/SNAIVE.pkl
       hash: md5
-      md5: 6b3cb09bb8d0afc05075a8c7e4fb01ca
-      size: 10627
+      md5: d719efe33a9457e3de974ae39947e937
+      size: 10811
     - path: data/metrics/LOCF.json
       hash: md5
       md5: 6b0420d606be3af83fc8783ccac37f1f
@@ -47,15 +47,15 @@ stages:
       size: 180
     - path: data/metrics/raw/LOCF.parquet
       hash: md5
-      md5: b445cbd88019f5b11c22137c380da9b8
+      md5: 3c6fa2d358e0d760218080a01ec73442
       size: 878666
     - path: data/metrics/raw/MEAN.parquet
       hash: md5
-      md5: 1321ecf0eed0175797d70fcafe24e427
+      md5: c03ff5df20c27dfd1c4e33d07c68b898
       size: 1243691
     - path: data/metrics/raw/SNAIVE.parquet
       hash: md5
-      md5: d854c21c71f96a60a70453591c9a1b81
+      md5: c8b217e5c8eed4a80ff727fc49fda28b
       size: 927483
   timesfm-baseline:
     cmd: uv run --no-project --python 3.11 scripts/timesfm_baseline.py
@@ -70,8 +70,8 @@ stages:
     outs:
     - path: data/forecast_samples/TIMESFM.pkl
       hash: md5
-      md5: 9191a60ee5d06d4acba188b0f36db4de
-      size: 28399
+      md5: b6c59c8476e89efbfd9a9e2926dfdca6
+      size: 28583
     - path: data/metrics/TIMESFM.json
       hash: md5
       md5: d243607a743a43c325a973d6b180344d
@@ -88,13 +88,13 @@ stages:
     outs:
     - path: data/forecast_samples/LR-dev.pkl
       hash: md5
-      md5: 1c2e9d0bf4c919e957476a86d0831266
-      size: 31169
+      md5: 2283b66819b391bffd02f29fb558ac23
+      size: 21525
     - path: data/metrics/LR-dev.json
       hash: md5
-      md5: ee3f3e6089e6cc1b001ecc365f15d3ea
-      size: 181
+      md5: f80122542ed9b64ae078c43b936a8302
+      size: 180
     - path: data/metrics/raw/LR-dev.parquet
       hash: md5
-      md5: 1d95921d4f1ffd9a27752137a9b3fa07
-      size: 3349353
+      md5: 919ece3db6136ff4080cbb2294d7ca04
+      size: 2221060

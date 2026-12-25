@@ -1,26 +1,20 @@
+import os
 from abc import ABC, abstractmethod
-from typing import Any, Literal, cast, overload
 from collections.abc import Mapping
 from datetime import datetime
-import os
+from typing import Any, Literal, cast, overload
 
-from darts import TimeSeries
 import mlflow
-from darts.models.forecasting.torch_forecasting_model import TorchForecastingModel
+from darts import TimeSeries
 from darts.models.forecasting.sklearn_model import SKLearnModel
+from darts.models.forecasting.torch_forecasting_model import TorchForecastingModel
 from matplotlib import pyplot as plt
 from pytorch_lightning import Callback
 from pytorch_lightning.callbacks import EarlyStopping
 from pytorch_lightning.loggers import MLFlowLogger
 
 from aare.data_source import DataSource
-from aare_train.evaluation.evaluation import evaluate_model
-from aare_train.evaluation.eval_metric import EvalMetric
-from aare_train.fetching.feature_identifiers import FeatureIdentifiers
-from aare_train.fetching.feature_set import FeatureSet
-from aare_train.features.registry import FEATURES
-from aare_train.normalization import get_scalers
-from aare_train.params import Params
+from aare_train.compat.types import DataTransformers
 from aare_train.darts_utils import (
     assert_no_past_cov_leak,
     exclude_short_series,
@@ -28,7 +22,13 @@ from aare_train.darts_utils import (
     get_model_min_len,
     model_needs_fc,
 )
-from aare_train.compat.types import DataTransformers
+from aare_train.evaluation.eval_metric import EvalMetric
+from aare_train.evaluation.evaluation import evaluate_model
+from aare_train.features.registry import FEATURES
+from aare_train.fetching.feature_identifiers import FeatureIdentifiers
+from aare_train.fetching.feature_set import FeatureSet
+from aare_train.normalization import get_scalers
+from aare_train.params import Params
 
 ModelType = TorchForecastingModel | SKLearnModel
 
@@ -132,14 +132,13 @@ class BaseTrainer(ABC):
     @abstractmethod
     def build_model(self, **hparams: Any) -> ModelType:
         """Build and return the model with given hyperparameters."""
-        pass
 
     @overload
     def fit(self, model: ModelType, evaluate: Literal[True] = True) -> tuple[DataTransformers, EvalMetric]:
         pass
 
     @overload
-    def fit(self, model: ModelType, evaluate: Literal[False]) -> tuple[DataTransformers, Literal[None]]:
+    def fit(self, model: ModelType, evaluate: Literal[False]) -> tuple[DataTransformers, None]:
         pass
 
     def fit(self, model: ModelType, evaluate: bool = True) -> tuple[DataTransformers, EvalMetric | None]:

@@ -2,12 +2,12 @@ from pathlib import Path
 
 from aare_train.params.params_manager import params_manager_singleton
 from aare_train.params.params_types import (
-    Params,
-    GeneralParams,
     FeatureParams,
     FeaturesParams,
+    GeneralParams,
     InterpolateParams,
     OutliersParams,
+    Params,
     SplitParams,
     TimesfmParams,
     ValidationParams,
@@ -31,15 +31,15 @@ def set_params_file(params_file_path: str | Path):
 
 
 __all__ = [
-    "read_params",
-    "set_params_file",
-    "Params",
-    "GeneralParams",
     "FeatureParams",
     "FeaturesParams",
+    "GeneralParams",
     "InterpolateParams",
     "OutliersParams",
+    "Params",
     "SplitParams",
     "TimesfmParams",
     "ValidationParams",
+    "read_params",
+    "set_params_file",
 ]

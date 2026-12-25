@@ -1,5 +1,4 @@
-# ruff: noqa: E741
-from colorsys import rgb_to_hls, hls_to_rgb
+from colorsys import hls_to_rgb, rgb_to_hls
 
 
 def hex_to_rgb(hex_color: str) -> tuple[int, int, int]:

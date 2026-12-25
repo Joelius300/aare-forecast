@@ -1,8 +1,6 @@
 import itertools
 import logging
 
-from aare.constants import RANDOM_SEED
-from aare_train.tuning.lr_tuner import DuplicateLagsPruner, LRTuner
 import matplotlib.pyplot as plt
 import mlflow
 import optuna
@@ -10,10 +8,12 @@ import torch
 from lightning_fabric import seed_everything
 from optuna.samplers import TPESampler
 
+from aare.constants import RANDOM_SEED
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
 from aare_train.fetching.training_sources import build_training_sources
 from aare_train.params import read_params
 from aare_train.paths import OPTUNA_STORE_URI
+from aare_train.tuning.lr_tuner import DuplicateLagsPruner, LRTuner
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ def main():
         trials = study.trials
         for trial in trials:
             if trial.state == optuna.trial.TrialState.RUNNING:
-                logging.info(f"Failing and re-queuing previously running trial {trial.number}")
+                logger.info(f"Failing and re-queuing previously running trial {trial.number}")
                 study.enqueue_trial(trial.params, user_attrs={"restart_of": trial.number})
                 study.tell(trial.number, state=optuna.trial.TrialState.FAIL)
 

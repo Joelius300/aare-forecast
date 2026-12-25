@@ -1,19 +1,19 @@
 from abc import ABC, abstractmethod
-from typing import Any
 from collections.abc import Iterator, Mapping
+from typing import Any
 
-from aare.data_source import DataSource
-from aare_train.models import BaseTrainer
 import mlflow
-from darts.models.forecasting.torch_forecasting_model import TorchForecastingModel
 from darts.models.forecasting.sklearn_model import SKLearnModel
+from darts.models.forecasting.torch_forecasting_model import TorchForecastingModel
 from mlflow import ActiveRun
 from optuna import Trial, TrialPruned
 
+from aare.data_source import DataSource
 from aare_train.compat.optuna_lightning_integration import PyTorchLightningPruningCallback
 from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
-from aare_train.params import read_params, Params
+from aare_train.models import BaseTrainer
+from aare_train.params import Params, read_params
 
 ModelType = TorchForecastingModel | SKLearnModel
 
@@ -42,7 +42,6 @@ class BaseTuner(ABC):
     @abstractmethod
     def create_trainer(self) -> BaseTrainer:
         """Create the trainer instance for this tuner."""
-        pass
 
     def get_trainer_params(
         self,
@@ -76,13 +75,13 @@ class BaseTuner(ABC):
         Instantiate a compatible model with parameters suggested from the optuna trial.
         Log all the selected hyperparameters with the 'model' prefix!
         """
-        pass
 
     def get_optim_vars(self, metrics: EvalMetric, model: ModelType):
         """Get the metric(s) that optuna should minimize."""
         return metrics.mae
 
-    def __call__(self, trial: Trial):
+    # mlflow types its context manager as if it could suppress exceptions (implicitly returning None), but it never does
+    def __call__(self, trial: Trial) -> float:  # pyright: ignore[reportReturnType]
         with mlflow.start_run(nested=True, log_system_metrics=True) as run:
             self.current_run = run
             trial.set_user_attr("mlflow_run_id", run.info.run_id)

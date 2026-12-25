@@ -55,7 +55,6 @@ class ForecastSource(ABC):
         max_run_ts: datetime | None,
     ) -> pd.DataFrame:
         """Load 'run_ts', 'time', 'location' and the specified columns for start <= time < stop, run_ts <= max_run_ts."""
-        pass
 
     def _archive_location(self, field: FieldRequest) -> str:
         alias = str(field.location_orig).upper()

@@ -1,4 +1,4 @@
-from typing import TypedDict, NotRequired
+from typing import NotRequired, TypedDict
 
 from darts.dataprocessing import Pipeline
 from darts.dataprocessing.transformers import BaseDataTransformer, InvertibleDataTransformer

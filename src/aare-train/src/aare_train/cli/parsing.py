@@ -3,7 +3,6 @@ from typing import Any, TypeAlias, cast
 
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
 
-
 ParamPrimitive: TypeAlias = int | float | bool | str
 ParamValue: TypeAlias = ParamPrimitive | Sequence[ParamPrimitive]
 

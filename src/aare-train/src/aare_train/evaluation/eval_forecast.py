@@ -1,5 +1,6 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import cast, Optional, Sequence
+from typing import cast
 
 import matplotlib.axes
 from darts import TimeSeries
@@ -10,7 +11,7 @@ from aare_train.evaluation.eval_metric import EvalMetric
 
 def _find_section(
     ts: TimeSeries | Sequence[TimeSeries] | None, start: Timestamp, end: Timestamp, none_ok=True
-) -> Optional[TimeSeries]:
+) -> TimeSeries | None:
     if ts is None:
         if none_ok:
             return None
@@ -50,7 +51,7 @@ class EvalForecast:
     actual: TimeSeries
     forecast: TimeSeries
     lookback: Timedelta
-    metrics: Optional[EvalMetric]
+    metrics: EvalMetric | None
     future_cov: TimeSeries | None = None
     """A forecast that was created as part of a model evaluation with actual/known data and resulting metrics."""
 
@@ -59,7 +60,7 @@ class EvalForecast:
         actual_full: TimeSeries | Sequence[TimeSeries],
         forecast: TimeSeries,
         lookback: Timedelta,
-        metrics: Optional[EvalMetric] = None,
+        metrics: EvalMetric | None = None,
         add_metrics=True,
         future_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     ):
@@ -86,7 +87,7 @@ class EvalForecast:
         self.metrics = EvalMetric.from_series(self.actual, self.forecast)
         return self.metrics
 
-    def plot(self, title: str, ax: Optional[matplotlib.axes.Axes] = None, with_covariates: bool | list[str] = False):
+    def plot(self, title: str, ax: matplotlib.axes.Axes | None = None, with_covariates: bool | list[str] = False):
         ax = self.actual.plot(label="actual", ax=ax)
         self.forecast.plot(label="forecast", ax=ax)
         ax.set_xlabel("Time")

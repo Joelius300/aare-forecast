@@ -1,4 +1,4 @@
-from typing import cast, Literal
+from typing import Literal, cast
 
 from aare.locations import translate_location
 

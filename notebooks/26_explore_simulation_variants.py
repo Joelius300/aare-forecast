@@ -13,16 +13,16 @@ def _():
 
 @app.cell
 def _():
-    from pathlib import Path
     from datetime import timedelta
+    from pathlib import Path
 
+    import plotly.express as px
     import polars as pl
     import polars.selectors as cs
-    import plotly.express as px
 
     from aare.pl_utils import make_quantiles
-    from aare_train.paths import DATA_FOLDER
     from aare_plotly.charts import quantile_line_chart
+    from aare_train.paths import DATA_FOLDER
 
     return (
         DATA_FOLDER,

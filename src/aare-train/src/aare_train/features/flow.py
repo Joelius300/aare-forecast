@@ -1,10 +1,10 @@
 import pandas as pd
 
 from aare.constants import LOC_BERN
-from aare_train.features.base.single_field_feature import SingleFieldFeature
-from aare_train.preparation import remove_period
 from aare.data_source import MEASURED_THEN_FORECAST, Input
 from aare.field_request import FieldRequest
+from aare_train.features.base.single_field_feature import SingleFieldFeature
+from aare_train.preparation import remove_period
 
 
 class Flow(SingleFieldFeature):

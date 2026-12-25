@@ -8,7 +8,7 @@ from aare_train.evaluation.evaluation import evaluate_model, store_results
 from aare_train.features.registry import FEATURES
 from aare_train.fetching.feature_set import FeatureSet
 from aare_train.params import Params
-from aare_train.paths import METRICS_FOLDER, FORECAST_SAMPLES_FOLDER
+from aare_train.paths import FORECAST_SAMPLES_FOLDER, METRICS_FOLDER
 
 
 def evaluation_pipeline_uni(

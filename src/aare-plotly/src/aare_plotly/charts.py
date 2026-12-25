@@ -7,8 +7,8 @@ import plotly.graph_objects as go
 from aare_plotly.color import adjust_lightness
 
 if TYPE_CHECKING:
-    import polars as pl
     import pandas as pd
+    import polars as pl
 
 
 def quantile_line_chart(

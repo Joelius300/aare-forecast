@@ -1,7 +1,7 @@
+import logging
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
-from collections import defaultdict
-import logging
 from typing import cast
 
 import uvloop
@@ -10,11 +10,11 @@ from psycopg import sql
 from psycopg_pool import AsyncConnectionPool
 
 from aare.constants import TIME
-from aare_logging.logging import setup_logging
-from aare_timescale.postgres import init_db_pool, copy_to_df, upsert_df
-from aare_timescale.timescale import make_hypertable
-from aare_influx.remote_existenz_store import RemoteExistenzStore
 from aare.field_request import FieldRequest
+from aare_influx.remote_existenz_store import RemoteExistenzStore
+from aare_logging.logging import setup_logging
+from aare_timescale.postgres import copy_to_df, init_db_pool, upsert_df
+from aare_timescale.timescale import make_hypertable
 from oraku_influx2pg.args import parse_cli_args
 
 logger = logging.getLogger(__name__)
@@ -120,7 +120,7 @@ async def get_latest_times(
         df_max = await copy_to_df(conn, query)
 
     since_per_loc: dict[str, datetime] = {}
-    for location_orig in loc_fields.keys():
+    for location_orig in loc_fields:
         rows = df_max[df_max["location"] == location_orig] if not df_max.empty else df_max
         since_per_loc[location_orig] = (
             datetime.fromisoformat(cast(str, rows.iloc[0]["max_time"])) + timedelta(seconds=1)

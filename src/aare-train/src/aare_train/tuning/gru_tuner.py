@@ -1,14 +1,14 @@
 from collections.abc import Mapping
 
+from optuna import Trial
 from typing_extensions import override
 
 from aare.data_source import DataSource
 from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
+from aare_train.models.gru_trainer import GRUTrainer
 from aare_train.params.params_types import Params
 from aare_train.tuning.base_tuner import BaseTuner, ModelType
-from aare_train.models.gru_trainer import GRUTrainer
-from optuna import Trial
 
 
 class GRUTuner(BaseTuner):

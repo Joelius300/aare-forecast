@@ -1,6 +1,6 @@
-from collections.abc import Sequence
 import logging
-from typing import Any, override
+from collections.abc import Sequence
+from typing import Any, ClassVar, override
 
 import httpx
 import numpy as np
@@ -15,7 +15,7 @@ class MeteoTestSource(ExternalSource):
     """Fetch forecasts from Meteotest (internal Meteotest service)"""
 
     # see METEOTEST_LOCATIONS for the mapping to our internal names
-    SUPPORTED_LOCATIONS = {
+    SUPPORTED_LOCATIONS: ClassVar[set[str]] = {
         "AARAU",
         "BERN",
         "BRIENZ",

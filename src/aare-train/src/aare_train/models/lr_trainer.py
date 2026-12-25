@@ -1,11 +1,11 @@
 from collections.abc import Sequence
 from typing import Literal, override
 
-from aare.constants import RANDOM_SEED
-from aare_train.models.base_trainer import BaseTrainer, ModelType
 from darts.models import SKLearnModel
 from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge
 
+from aare.constants import RANDOM_SEED
+from aare_train.models.base_trainer import BaseTrainer, ModelType
 
 RegularizationType = Literal["none", "lasso", "ridge", "elastic"]
 regularization_model_classes = {"none": LinearRegression, "lasso": Lasso, "ridge": Ridge, "elastic": ElasticNet}

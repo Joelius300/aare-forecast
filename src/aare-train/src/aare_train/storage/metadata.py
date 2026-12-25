@@ -1,10 +1,11 @@
-import logging
-import json
 import importlib
+import json
+import logging
 from pathlib import Path, PosixPath, WindowsPath
-from typing import NotRequired, TypedDict, cast, Any
+from typing import Any, NotRequired, TypedDict, cast
 
 from darts.models.forecasting.forecasting_model import GlobalForecastingModel
+
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
 
 logger = logging.getLogger(__name__)

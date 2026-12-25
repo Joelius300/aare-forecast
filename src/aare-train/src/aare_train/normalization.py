@@ -1,5 +1,5 @@
-from pathlib import Path
 import pickle
+from pathlib import Path
 
 from darts import TimeSeries
 from darts.dataprocessing.transformers import Scaler

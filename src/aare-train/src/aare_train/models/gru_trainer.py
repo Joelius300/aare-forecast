@@ -1,12 +1,14 @@
-from typing_extensions import override, Any
+from typing import Any
+
+import torch
+import torchmetrics
+from darts.models import RNNModel
+from torch import nn
+from torchmetrics import MetricCollection
+from typing_extensions import override
 
 from aare.constants import RANDOM_SEED
 from aare_train.models.base_trainer import BaseTrainer, ModelType
-from darts.models import RNNModel
-import torch
-import torch.nn as nn
-from torchmetrics import MetricCollection
-import torchmetrics
 
 
 class GRUTrainer(BaseTrainer):

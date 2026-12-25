@@ -11,7 +11,6 @@ from optuna.storages._cached_storage import _CachedStorage
 from optuna.storages._rdb.storage import RDBStorage
 from packaging import version
 
-
 # Define key names of `Trial.system_attrs`.
 _EPOCH_KEY = "ddp_pl:epoch"
 _INTERMEDIATE_VALUE = "ddp_pl:intermediate_value"
@@ -19,8 +18,7 @@ _PRUNED_KEY = "ddp_pl:pruned"
 
 with optuna._imports.try_import() as _imports:
     import pytorch_lightning as pl
-    from pytorch_lightning import LightningModule
-    from pytorch_lightning import Trainer
+    from pytorch_lightning import LightningModule, Trainer
     from pytorch_lightning.callbacks import Callback
 
 if not _imports.is_successful():
@@ -68,7 +66,7 @@ class PyTorchLightningPruningCallback(Callback):
         self.monitor = monitor
         self.is_ddp_backend = False
 
-    def on_fit_start(self, trainer: Trainer, pl_module: "pl.LightningModule") -> None:
+    def on_fit_start(self, trainer: Trainer, pl_module: pl.LightningModule) -> None:
         self.is_ddp_backend = trainer._accelerator_connector.is_distributed
         if self.is_ddp_backend:
             if version.parse(pl.__version__) < version.parse(  # type: ignore[attr-defined]

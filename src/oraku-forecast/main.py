@@ -42,6 +42,8 @@ from oraku_forecast.version import __version__
 
 logger = logging.getLogger(__name__)
 
+# for now every forecast variable we use is metrological and provided by meteotest. once we want to use different
+# forecast providers, e.g. for the flow (bafu) and the lake temperature (alplakes), another layer of routing must be implemented.
 FORECAST_SOURCE_NAME = "meteotest"
 """External source (and its table) that provides the forecasts used as model inputs."""
 

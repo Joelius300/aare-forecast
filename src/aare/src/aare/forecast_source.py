@@ -17,7 +17,7 @@ only contains runs known at as_of) together with as_of, and returns a series of 
 
 
 def latest_run(long_df: pd.DataFrame, as_of: datetime | None) -> pd.Series:
-    """For every point in time, take the value of the most recent run that contains it."""
+    """For every point in time, take the value of the most recent run that contains it. Default ForecastAgg. Disregards as_of."""
     # don't use groupby().last(), that would skip nulls and silently mix in values from older runs
     return long_df.sort_values("run_ts").drop_duplicates("time", keep="last").set_index("time")["value"]
 

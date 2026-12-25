@@ -6,7 +6,7 @@ from typing import cast, overload, Callable
 
 import pandas as pd
 
-from aare.constants import TIME
+from aare.constants import TIME, ANYTIME
 
 logger = logging.getLogger(__name__)
 
@@ -179,3 +179,9 @@ def relocalize_times(col: pd.Series, tz: str | tzinfo):
 def join_many(*dfs: pd.DataFrame, on: str | Sequence[str]) -> pd.DataFrame:
     """Outer join many dataframes together by (a) common column(s)."""
     return functools.reduce(lambda left, right: pd.merge(left, right, on=on, how="outer"), dfs)
+
+
+def to_utc(date: str | datetime) -> pd.Timestamp:
+    """Parse a date into an aware UTC timestamp. Naive dates are interpreted as UTC (like influx does)."""
+    ts = pd.Timestamp(0 if date == ANYTIME else date)
+    return ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")

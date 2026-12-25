@@ -3,14 +3,13 @@ import pandas as pd
 from darts import TimeSeries
 
 from aare_train.params import read_params
-from aare.data_source import FORECAST, MEASURED, Input
-from aare.field_request import FieldRequest
+from aare.data_source import FORECAST, MEASURED, MEASURED_THEN_FORECAST, Input
 
 SOURCE_SUFFIXES = {
     "fc": FORECAST,
     "meas": MEASURED,
 }
-"""Suffixes to read a feature from another logical source than its default, e.g. tt_bern_fc."""
+"""Suffixes to explicitly read a feature from a single kind of data, e.g. tt_bern_fc. No suffix is measured_then_forecast."""
 
 
 class Feature(ABC):
@@ -28,9 +27,6 @@ class Feature(ABC):
         - tt_bern_log
         - tt_bern_cube
     """
-
-    DEFAULT_SOURCE: str = MEASURED
-    """The logical source this feature is read from, unless another one is explicitly requested."""
 
     def __init__(self, name: str, inputs: Input | list[Input]):
         # name is kept generic since not all features are necessarily bound to a location.
@@ -68,25 +64,20 @@ class Feature(ABC):
         return name
 
     @classmethod
-    def loc_name(cls, loc: str | int, source: str | None = None):
+    def loc_name(cls, loc: str | int, source: str = MEASURED_THEN_FORECAST):
         """
         Return the base name together with a location, since this is often how you want to identify.
-        Includes a suffix for the logical source if it's not the default one.
+        Includes the suffix for the logical source, see SOURCE_SUFFIXES.
         """
         return cls.base_name() + f"_{loc}" + cls.source_suffix(source)
 
-    @classmethod
-    def source_suffix(cls, source: str | None) -> str:
-        """The suffix (including underscore) for a logical source, empty for the default source."""
-        if source is None or source == cls.DEFAULT_SOURCE:
+    @staticmethod
+    def source_suffix(source: str) -> str:
+        """The suffix (including underscore) for a logical source, empty for measured_then_forecast."""
+        if source == MEASURED_THEN_FORECAST:
             return ""
 
         return "_" + next(suffix for suffix, name in SOURCE_SUFFIXES.items() if name == source)
-
-    @classmethod
-    def input(cls, field: FieldRequest, source: str | None = None) -> Input:
-        """Create an input from the specified logical source, or the default source of this feature."""
-        return Input(field, source or cls.DEFAULT_SOURCE)
 
     @property
     def name(self) -> str:

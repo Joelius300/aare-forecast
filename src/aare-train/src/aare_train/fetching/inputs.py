@@ -28,12 +28,12 @@ def assert_sources_wired(required: Iterable[str], sources: Mapping[str, DataSour
 def fetch_inputs(
     features: Iterable[Feature],
     sources: Mapping[str, DataSource],
-    period: Period | Mapping[str, Period],
+    period: Period,
     as_of: datetime | None = None,
 ) -> dict[str, pd.DataFrame]:
     """
     Fetch the inputs of all features with a single query per logical source. Sources that aren't needed are not queried.
-    The period can be specified per logical source. Returns a dataframe per logical source, see feature_frame.
+    Returns a dataframe per logical source, see feature_frame.
     """
     fields_by_source: dict[str, list[FieldRequest]] = {}
     for inp in dict.fromkeys(inp for feature in features for inp in feature.inputs):
@@ -41,10 +41,7 @@ def fetch_inputs(
 
     assert_sources_wired(fields_by_source, sources)
 
-    return {
-        name: sources[name].query(period[name] if isinstance(period, Mapping) else period, fields, as_of=as_of)
-        for name, fields in fields_by_source.items()
-    }
+    return {name: sources[name].query(period, fields, as_of=as_of) for name, fields in fields_by_source.items()}
 
 
 def feature_frame(feature: Feature, frames: Mapping[str, pd.DataFrame]) -> pd.DataFrame:

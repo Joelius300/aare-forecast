@@ -1,13 +1,13 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
-from pathlib import Path
 
 import pandas as pd
 
 from aare.constants import TIME
-from aare.data_source import Period, period_bounds, to_utc
+from aare.data_source import Period, period_bounds
 from aare.field_request import FieldRequest
+from aare.pd_utils import to_utc
 
 ForecastAgg = Callable[[pd.DataFrame, datetime | None], pd.Series]
 """
@@ -80,33 +80,3 @@ class ForecastSource(ABC):
             series.append(self._agg(long_df.rename(columns={field.field: "value"}), as_of).rename(field.name))
 
         return pd.concat(series, axis=1).sort_index().reset_index(names=TIME)
-
-
-class ParquetSource(ForecastSource):
-    """Archived forecasts in a parquet file with the same layout as the forecast tables in the database."""
-
-    def __init__(
-        self,
-        path: str | Path,
-        locations: Mapping[str, str],
-        agg: ForecastAgg = latest_run,
-        run_ts_tolerance: timedelta = timedelta(seconds=1),
-    ):
-        super().__init__(locations, agg, run_ts_tolerance)
-        self._path = path
-
-    def _load(
-        self,
-        start: datetime,
-        stop: datetime | None,
-        columns: Sequence[str],
-        locations: Sequence[str],
-        max_run_ts: datetime | None,
-    ) -> pd.DataFrame:
-        filters: list[tuple[str, str, object]] = [("time", ">=", start), ("location", "in", list(locations))]
-        if stop is not None:
-            filters.append(("time", "<", stop))
-        if max_run_ts is not None:
-            filters.append(("run_ts", "<=", max_run_ts))
-
-        return pd.read_parquet(self._path, columns=["run_ts", "time", "location", *columns], filters=filters)

@@ -18,7 +18,7 @@ from darts.dataprocessing.transformers import InvertibleDataTransformer
 from darts.models.forecasting.forecasting_model import GlobalForecastingModel
 from psycopg_pool import AsyncConnectionPool
 
-from aare.data_source import FORECAST, MEASURED_THEN_FORECAST, DataSource
+from aare.data_source import DataSource
 from aare.locations import METEOTEST_LOCATIONS
 from aare_influx.remote_existenz_store import RemoteExistenzStore
 from aare_logging.logging import setup_logging
@@ -29,7 +29,7 @@ from aare_train.storage.metadata import AareModel
 from aare_train.fetching.inputs import assert_sources_wired
 from aare_train.storage.model import get_required_sources, load_model
 from aare_train.params import set_params_file
-from oraku_forecast.data.compile_data import get_inference_data, scale_inference_data
+from oraku_forecast.data.compile_data import get_inference_data, needs_forecast, scale_inference_data
 from oraku_forecast.data.forecast_table_source import ForecastTableSource
 from oraku_forecast.data.sources import build_inference_sources
 from oraku_forecast.data.inference_data import InferenceData
@@ -105,7 +105,6 @@ async def main_unwrapped(args: CliArgs):
                 scalers,
                 measured,
                 forecast_source,
-                needed_sources,
                 simulation,
             )
 
@@ -139,7 +138,6 @@ async def main_unwrapped(args: CliArgs):
                     scalers,
                     measured,
                     forecast_source,
-                    needed_sources,
                     simulation,
                 )
                 if forecast is not None:
@@ -169,7 +167,6 @@ async def forecast_once(
     scalers: DataTransformers | None,
     measured: DataSource,
     forecast_source: DataSource,
-    needed_sources: set[str],
     simulation: bool,
 ):
     status = "success"
@@ -188,7 +185,6 @@ async def forecast_once(
             args.num_samples,
             measured,
             forecast_source,
-            needed_sources,
             simulation,
         )
 
@@ -214,14 +210,13 @@ async def make_forecast(
     num_samples: int,
     measured: DataSource,
     forecast_source: DataSource,
-    needed_sources: set[str],
     simulation: bool,
 ):
     """Pull and store external sources (unless it's a simulation), feed the model inputs to it, and return forecast."""
     if not simulation:
         # always fetch and archive every external source, regardless of what the model needs
         failed = await archive_external_data(SourceRegistry.configure_sources(conn_pool), run_ts)
-        if FORECAST_SOURCE_NAME in failed and needed_sources & {FORECAST, MEASURED_THEN_FORECAST}:
+        if FORECAST_SOURCE_NAME in failed and needs_forecast(model_meta["features"]):
             # otherwise it would silently fall back to the forecast of an earlier run
             raise ValueError(f"The model needs forecasts, but '{FORECAST_SOURCE_NAME}' could not be fetched and stored")
 

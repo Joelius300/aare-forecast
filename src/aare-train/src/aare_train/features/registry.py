@@ -34,8 +34,8 @@ class FeatureRegistry:
     Stateless feature registry to create feature instances by name (including suffixes).
     Use like a dict with [] or call get_many(...).
 
-    By default, weather features consist of measurements for the past and forecasts for the future (tt_bern).
-    To explicitly use only forecasts or measurements, add a suffix after the location (tt_bern_fc, tt_bern_meas_log).
+    Without a source suffix, features consist of measurements for the past and forecasts for the future (tt_bern).
+    To use only forecasts (fc) or only measurements (meas), add a suffix after the location (tt_bern_fc, tt_bern_meas_log).
     """
 
     def __init__(self, additional_features: list[type[Feature]] | None = None):
@@ -124,7 +124,7 @@ class FeatureRegistry:
         for name, transformer in reversed(transformers):
             feature = TransformedFeature(feature, f"_{name}", transformer)
 
-        # otherwise the same feature could be used under multiple names, e.g. if the suffix is already the default
+        # otherwise the same feature could be used under multiple names, e.g. tt_bern_log_fc and tt_bern_fc_log
         if source and feature.name != specifier:
             raise ValueError(f"Invalid use of a source suffix in '{specifier}', did you mean '{feature.name}'?")
 

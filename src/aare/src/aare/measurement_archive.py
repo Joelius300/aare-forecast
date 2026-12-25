@@ -5,8 +5,9 @@ from pathlib import Path
 import pandas as pd
 
 from aare.constants import TIME
-from aare.data_source import IngestionDelays, Period, get_ingestion_delay, period_bounds, to_utc
+from aare.data_source import IngestionDelays, Period, get_ingestion_delay, period_bounds
 from aare.field_request import FieldRequest
+from aare.pd_utils import to_utc
 
 
 class MeasurementArchiveSource:

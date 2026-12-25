@@ -33,34 +33,42 @@ Features no longer say "Influx"; they say which **logical source** each input co
 @dataclass(frozen=True)
 class Input:
     field: FieldRequest
-    source: str                      # logical source: "measured", "forecast", ...
-    before_split: str | None = None  # if set: use this logical source before split_at, `source` from split_at on
+    source: str   # logical source name
 ```
 
-`before_split` can be used to make features that behave differently at training time and inference time (like the current air temperature, which only uses data from measurements during training but uses measurements for past data and forecast for future data during inference).
-
-Examples (feature code would only change at construction):
+The names describe the content, not where it comes from:
 
 ```python
-Input(tt_bern, "measured")                       # a target, past covariate, or "perfect forecast" covariate
-Input(tt_bern, "forecast")                       # historical forecasts over the whole window
-Input(tt_bern, "forecast", before_split="measured")  # the current _fetch_future behaviour
+Input(tt_bern, "measured")                # observations only: targets, past covariates
+Input(tt_bern, "forecast")                # forecasts only, including earlier runs for the past
+Input(tt_bern, "measured_then_forecast")  # observations for the past, forecast for the future (current setup)
 ```
 
 `Feature.required_fields` becomes `Feature.inputs: list[Input]`. `cleanup()` / `transform()` / `make()` are **unchanged**, since the framework hands each feature a single DataFrame with the usual `field.name` columns (see step 5).
 
 ### 4. Wiring: logical source -> concrete `DataSource`, per entry point
 
-```python
-# training / simulation (script or train.py)
-sources = {"measured": influx_store, "forecast": ParquetSource("archive/meteotest.parquet", agg=latest_run_before(hours=6))}
+Splicing past and future is itself a `DataSource`, so neither features nor the assembly code know about it:
 
-# live inference (oraku-forecast/main.py)
-sources = {"measured": influx_store, "forecast": ForecastTableSource(pool, "meteotest")}
+```python
+class SplicedSource:  # implements DataSource
+    def __init__(self, past: DataSource, future: DataSource, split_at: datetime): ...
+    # query(): rows < split_at from `past`, rows >= split_at from `future`; `as_of` is passed to both
+```
+
+```python
+# live inference (oraku-forecast/main.py), built once per run
+meteotest = ForecastTableSource(pool, "meteotest")
+sources = {
+    "measured": influx_store,
+    "forecast": meteotest,
+    "measured_then_forecast": SplicedSource(past=influx_store, future=meteotest, split_at=run_ts),
+}
 ```
 
 - This is how inference swaps individual sources independently from training: same logical names, different concrete sources.
-- Model metadata stores the set of logical source names the model's features need (replacing nothing; just added). On load, the entry point checks that its wiring provides each of them and fails early otherwise.
+- An entry point only has to wire the names its model uses (see section 6).
+- Model metadata stores the set of logical source names the model's features need (replacing nothing; just added). On load, the entry point checks that its wiring provides each of them and fails early otherwise. This catches a missing name, not a name wired to the wrong source.
 - No registry or config-file loading. Wiring is a few lines of code per entry point. A `build_sources(...)` helper per entry point is fine.
 
 ### 5. Fetch and assemble (one shared function in `aare-train` or `aare`)
@@ -69,34 +77,48 @@ sources = {"measured": influx_store, "forecast": ForecastTableSource(pool, "mete
 def fetch_inputs(features, sources, period, as_of=None) -> dict[str, DataFrame]:
     # group all inputs by logical source -> one query() per source (Influx is hit once for all its fields)
 
-def feature_frame(feature, frames, split_at=None) -> DataFrame:
-    # for inputs without before_split: take columns from frames[input.source]
-    # for inputs with before_split and split_at set: take (before_split frame, < split_at) + (source frame, >= split_at)
-    # for inputs with before_split and split_at None: use `source` for the whole window (training; see "split_at" below)
+def feature_frame(feature, frames) -> DataFrame:
+    # take each input's column from frames[input.source]
 ```
 
-- `split_at` is only passed by inference and simulation (= `run_ts`). Training passes `None`, so a spliced input just uses its `source` for the whole window, and the run_ts of archived forecasts only matters inside the source (resolved via `as_of`/`agg` at retrieval, then dropped). If you want \"perfect forecast\" training, wire `forecast -> influx_store`.
 - Frames are namespaced per logical source, so `tt_bern` from "measured" and `tt_bern` from "forecast" never collide, even in the same model.
   Features stay unique though and must specify which logical source their
   fields come from.
 - `FeatureSet` and `get_inference_data` both call these two functions, so training, eval, simulation and inference share one path. This replaces `_fetch_future`, `_fetch_target`, `_pull_influx` and `FeatureSet._fetch_all`.
-- Periods may differ per logical source (inference: measured = `[run_ts - lag, run_ts]`, forecast = `[run_ts - lag, run_ts + horizon]`), so `period` can be a dict keyed by logical source.
+- Periods may differ per logical source (inference: "measured" = `[run_ts - lag, run_ts]`, the two forecast names = `[run_ts - lag, run_ts + horizon]`), so `period` can be a dict keyed by logical source.
+- The run_ts of archived forecasts only matters inside the source (resolved via `as_of`/`agg` at retrieval, then dropped).
 
 ### 6. Two supported shapes of a future covariate
 
-| Shape | How it's declared | Notes |
-|---|---|---|
-| **A: single spliced feature** | one feature, `Input(tt, "forecast", before_split="measured")` | Identical to today's inference. Past values from measurements, future values from forecasts, split at `run_ts`. |
-| **B: two features** | future-covariate feature `Input(tt, "forecast")`, plus a separate past-covariate feature `Input(tt, "measured")` | Forecast feature has *historical forecasts* in the past part of its window; measurements are a separate feature. |
+**A: perfect forecast training (current behaviour).** One feature, `Input(tt, "measured_then_forecast")`. Training uses only measurements; inference takes measurements before `run_ts` and the forecast from `run_ts` on.
 
-Both are registered as separate feature names in `FEATURES` (e.g. `tt_bern` vs `tt_bern_fc`), so you can switch between them in `params.yaml` for experiments. Past covariates, currently rejected by `_assert_no_past` in inference, then work naturally for B because the "measured" frame is fetched like any other.
+```python
+# training
+sources = {"measured": influx_store, "measured_then_forecast": influx_store}
+# inference
+sources = {"measured": influx_store,
+           "measured_then_forecast": SplicedSource(past=influx_store, future=meteotest, split_at=run_ts)}
+```
 
-For B at inference: the forecast frame for the past part of the window needs *earlier* forecast runs, which are already in the Timescale table (every live run is inserted by `load_external_data`). So live inference reads the forecast via `ForecastTableSource` after the new run is inserted, with `as_of = run_ts`. This is the same code path as simulation. The "FrameSource wraps freshly fetched frame" idea is no longer needed.
+**B: training on measurements and archived forecasts (new possibility).** Two features: a past covariate `Input(tt, "measured")` and a future covariate `Input(tt, "forecast")`. The model sees the same two kinds of data in training and inference, and nothing is spliced.
+
+```python
+# training
+sources = {"measured": influx_store, "forecast": ParquetSource("archive/meteotest.parquet")}
+# inference
+sources = {"measured": influx_store, "forecast": ForecastTableSource(pool, "meteotest")}
+```
+
+- Register A and B as separate feature names in `FEATURES` (e.g. `tt_bern` vs `tt_bern_fc`), so you can switch between them in `params.yaml`. A model using both needs all the names they use.
+- B's past covariate is currently rejected by `_assert_no_past` in inference; it then works naturally because the "measured" frame is fetched like any other.
+- At inference, B's past part of the forecast window needs *earlier* forecast runs, which are already in the Timescale table (every live run is inserted by `load_external_data`). So read the forecast via `ForecastTableSource` after the new run is inserted, with `as_of = run_ts`. This is the same code path as simulation.
+- B's training series is flattened from overlapping runs (section 8), so its lead times are not the same as at inference, where the future part comes from one run.
+- A cannot train on archived forecasts: each training window has its own "now", so there is no single `split_at` (would need to fetch and prepare data completely differently). Use B for that.
 
 ### 7. `as_of` and ingestion delays (measurement sources)
 
 - `as_of` is **unset at inference** (latest data) and **set in simulation and training/eval**.
-- A measurement source (Influx wrapper now, archive later) holds a per-variable ingestion-delay mapping, plain dict keyed by `(measurement, field)`, e.g. `{("smn", "tt"): 10min, ("hydro", "temperature"): 20min}`. A point at `T` is returned only if `as_of >= T + delay`. **The filter must run before aggregation/downsampling**, so for Influx it is pushed into the per-field Flux query: after `getField(...)` and before `aggregateWindow`, add `|> filter(fn: (r) => r._time <= <as_of - delay>)`. Delay is per field, which the existing one-pipeline-per-field query builder allows. Consequence: with a mid-bucket `as_of`, the last aggregated bucket is built from partial data, like in live inference; the existing trailing-point `resample` handling stays the same for both.
+- A measurement source (Influx wrapper now, archive later) holds a per-variable ingestion-delay mapping, plain dict keyed by `(measurement, field)`, e.g. `{("smn", "tt"): 10min, ("hydro", "temperature"): 20min}`. It must also allow for a default ingestion delay for the entire source or an entire measurement (hierarchical). A point at `T` is returned only if `as_of >= T + delay`. **The filter must run before aggregation/downsampling**, so for Influx it is pushed into the per-field Flux query: after `getField(...)` and before `aggregateWindow`, add `|> filter(fn: (r) => r._time <= <as_of - delay>)`. Delay is per field, which the existing one-pipeline-per-field query builder allows. Consequence: with a mid-bucket `as_of`, the last aggregated bucket is built from partial data, like in live inference; the existing trailing-point `resample` handling stays the same for both.
 - Forecast sources (`ParquetSource`, `ForecastTableSource`) use `as_of` to only consider forecast runs with `run_ts <= as_of`.
 - Simulation then no longer sees influx data that wasn't available at the simulated `run_ts`, which is the input drift documented in `main.py`.
 
@@ -106,7 +128,7 @@ Archived forecasts are long-form `(run_ts, time, value)` with overlapping runs. 
 
 ### 9. Lazy fetching in simulation
 
-The needed logical sources are just `{inp.source, inp.before_split} for f in features for inp in f.inputs`. Only those are built and queried. Production keeps fetching and archiving every external source; that step is independent of model inputs.
+The needed logical sources are just `{inp.source for f in features for inp in f.inputs}`. Only those are built and queried. A `SplicedSource` depends on `run_ts`, so simulation builds it per simulated run. Production keeps fetching and archiving every external source; that step is independent of model inputs.
 
 ### 10. Cleanup that falls out of this
 
@@ -118,10 +140,10 @@ The needed logical sources are just `{inp.source, inp.before_split} for f in fea
 ## Phases
 
 1. **Move `FieldRequest` to `aare`.** Pure refactor of imports (features, `aare-influx`, `oraku-influx2pg`, `compile_data`).
-2. **Protocol, `Input`, `fetch_inputs` / `feature_frame`, injection.** All features declare `Input(..., "measured")`; `FeatureSet` takes `sources`; behaviour unchanged. Removes the `FeatureSet` TODO.
-3. **Spliced inputs + inference port.** Add `before_split`, port `get_inference_data` onto the shared functions, wrap the Meteotest table as `ForecastTableSource`, delete `MEAS_TRANS` and `_fetch_future`. Removes the `compile_data` TODO. Add lazy simulation fetch.
+2. **Protocol, `Input`, `fetch_inputs` / `feature_frame`, injection.** All features declare `Input(..., "measured")` (future covariates switch name in step 3); `FeatureSet` takes `sources`; behaviour unchanged. Removes the `FeatureSet` TODO.
+3. **`SplicedSource` + inference port.** Add `SplicedSource`, move future covariates to `"measured_then_forecast"`, port `get_inference_data` onto the shared functions, wrap the Meteotest table as `ForecastTableSource`, delete `MEAS_TRANS` and `_fetch_future`. Removes the `compile_data` TODO. Add lazy simulation fetch.
 4. **`as_of` + ingestion delays** on the Influx wrapper; simulation passes `as_of=run_ts`.
-5. **`ParquetSource` + `agg` strategies**, plus the Chronos-style feature variants (shape B) and a training script wiring.
+5. **`ParquetSource` + `agg` strategies**, plus the Chronos-style feature variants (shape B) and a training script wiring for them.
 6. **Archive source** for measurements (reuses the ingestion-delay mapping from step 4).
 
 ## Decided from review
@@ -131,6 +153,6 @@ The needed logical sources are just `{inp.source, inp.before_split} for f in fea
 - `agg_fn` / `freq` stay on `FieldRequest`; naming collisions are accepted by design.
 - Per-individual-source swapping between training and inference; breaking changes OK.
 - Flattening overlapping forecasts is a pluggable `agg` callable, not a big investment.
-- Spliced inputs only splice when `split_at` is given (inference/simulation). Training uses one source per input over the whole window.
+- Splicing is a `DataSource` (`SplicedSource`), not a property of `Input`. It is wired only at inference/simulation; training wires the same name to one source, explicitly.
 - `as_of` may optionally be set in training/eval too (it only trims the tail, mirroring the real-time ingestion delay at inference); default unset, controlled by a parameter.
 - As-of filtering happens before aggregation (see section 7).

@@ -171,3 +171,13 @@ def get_model_min_len(model: GlobalForecastingModel):
     # return max(abs(model.extreme_lags[0] or 0), abs(model.extreme_lags[2] or 0), abs(model.extreme_lags[4] or 0)) + max(
     #     model.extreme_lags[1] or 0, model.extreme_lags[3] or 0, model.extreme_lags[5] or 0
     # )
+
+
+def assert_no_past_cov_leak(model: ForecastingModel, horizon: int):
+    """Raise if the model would need past covariates from after the forecast start to reach the horizon.
+
+    Beyond output_chunk_length, darts predicts auto-regressively and reads later past covariates, which don't exist at
+    inference time. During evaluation it only warns about it, so the metrics would silently be too good.
+    """
+    if (ocl := model.output_chunk_length or 0) < horizon:
+        raise ValueError(f"Past covariates require output_chunk_length >= horizon ({horizon}), got {ocl}")

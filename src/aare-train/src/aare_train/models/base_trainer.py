@@ -21,7 +21,13 @@ from aare_train.fetching.feature_set import FeatureSet
 from aare_train.features.registry import FEATURES
 from aare_train.normalization import get_scalers
 from aare_train.params import Params
-from aare_train.darts_utils import get_data_stats, exclude_short_series, get_model_min_len, model_needs_fc
+from aare_train.darts_utils import (
+    assert_no_past_cov_leak,
+    exclude_short_series,
+    get_data_stats,
+    get_model_min_len,
+    model_needs_fc,
+)
 from aare_train.compat.types import DataTransformers
 
 ModelType = TorchForecastingModel | SKLearnModel
@@ -147,7 +153,10 @@ class BaseTrainer(ABC):
         assert (train_fc is not None) == (val_fc is not None), "train has fc but val does not, or vice versa"
         assert model_needs_fc(model) == (train_fc is not None), "future covariates not in line with model support"
         if train_pc is not None:
-            self._assert_supports_pc(model)
+            if not model.supports_past_covariates:
+                raise ValueError(f"{type(model).__name__} does not support past covariates")
+            # also checked during evaluation, but fail before spending time on training
+            assert_no_past_cov_leak(model, self.horizon)
 
         orig_series_n_subs = len(train_target)
         orig_series_len = sum(len(x) for x in train_target)
@@ -199,16 +208,6 @@ class BaseTrainer(ABC):
             metrics = self._evaluate(model, val_target, val_pc, val_fc, scalers)
 
         return scalers, metrics
-
-    def _assert_supports_pc(self, model: ModelType):
-        if not model.supports_past_covariates:
-            raise ValueError(f"{type(model).__name__} does not support past covariates")
-        # past covariates are only known up to now, so the model can't be used auto-regressively to reach the horizon.
-        # must be prevented here because during evaluation, darts would happily use the (then available) future values.
-        if (ocl := model.output_chunk_length or 0) < self.horizon:
-            raise ValueError(
-                f"Past covariates require an output_chunk_length of at least the horizon ({self.horizon}), got {ocl}"
-            )
 
     def _evaluate(
         self,

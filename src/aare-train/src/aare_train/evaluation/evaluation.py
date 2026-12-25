@@ -21,7 +21,7 @@ from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.evaluation.historical_forecasts import historical_forecasts
 from aare_train.paths import METRICS_FOLDER, FORECAST_SAMPLES_FOLDER
 from aare.pd_utils import relocalize_times
-from aare_train.darts_utils import get_context_len
+from aare_train.darts_utils import assert_no_past_cov_leak, get_context_len
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +120,9 @@ def evaluate_model(
     the model made (decided by MAE or whatever you specify).
     Optionally get the raw err and dpd metrics.
     """
+    if past_cov is not None:
+        assert_no_past_cov_leak(model, horizon)
+
     if isinstance(val, TimeSeries):
         if past_cov is not None or future_cov is not None:
             logger.warning("Passed covariates but not val_subs, so splits will most likely be incompatible!")

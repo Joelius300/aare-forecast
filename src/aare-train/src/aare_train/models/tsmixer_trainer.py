@@ -1,8 +1,6 @@
 from typing_extensions import override, Any
 
 from aare_train.models.base_trainer import BaseTrainer, ModelType
-from aare_train.fetching.feature_identifiers import FeatureIdentifiers
-from aare_train.params.params_types import Params
 from darts.models import TSMixerModel
 import torch
 import torch.nn as nn
@@ -12,9 +10,6 @@ import torchmetrics
 
 class TSMixerTrainer(BaseTrainer):
     """Trainer for TSMixer models with configurable hyperparameters."""
-
-    def __init__(self, params: Params, features: FeatureIdentifiers):
-        super().__init__(params, features)
 
     @override
     def build_model(  # pyright: ignore[reportIncompatibleMethodOverride]

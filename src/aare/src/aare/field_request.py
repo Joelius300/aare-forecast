@@ -5,7 +5,8 @@ from aare.locations import translate_location
 
 class FieldRequest:
     """
-    A request for a field from the InfluxDB. Has a string rep:
+    Identifies a variable (measurement, field, aggregation and location), independent of the source it is read from.
+    Has a string rep:
 
     hydro/temperature:first_1h@bern
 

@@ -8,6 +8,7 @@ from aare_train.cli.parsing import parse_features
 from aare_train.tuning.gru_tuner import GRUTuner
 from aare_train.tuning.lr_tuner import LRTuner, DuplicateLagsPruner
 from aare_train.tuning.tsmixer_tuner import TSMixerTuner
+from aare_train.fetching.training_sources import build_training_sources
 from aare_train.params import read_params
 from aare_train.paths import OPTUNA_STORE_URI
 import matplotlib.pyplot as plt
@@ -109,13 +110,15 @@ def main():
 
     # todo organize and cleanup
     if args.model_type == "gru":
-        tuner = GRUTuner(model_name, params, features, args.batch_size, args.max_epochs)
+        tuner = GRUTuner(model_name, params, features, build_training_sources(), args.batch_size, args.max_epochs)
         pruner = HyperbandPruner(max_resource=args.max_epochs)
     elif args.model_type == "lr":
-        tuner = LRTuner(model_name, params, features, enabled_regularizations=args.lr_regularization)
+        tuner = LRTuner(
+            model_name, params, features, build_training_sources(), enabled_regularizations=args.lr_regularization
+        )
         pruner = DuplicateLagsPruner()
     elif args.model_type == "tsmixer":
-        tuner = TSMixerTuner(model_name, params, features, args.batch_size, args.max_epochs)
+        tuner = TSMixerTuner(model_name, params, features, build_training_sources(), args.batch_size, args.max_epochs)
         pruner = HyperbandPruner(max_resource=args.max_epochs)
     else:
         raise ValueError(f"Unknown model type: {args.model_type}")

@@ -14,7 +14,7 @@ from aare_logging.logging import setup_logging
 from aare_timescale.postgres import init_db_pool, copy_to_df, upsert_df
 from aare_timescale.timescale import make_hypertable
 from aare_influx.remote_existenz_store import RemoteExistenzStore
-from aare_influx.field_request import FieldRequest
+from aare.field_request import FieldRequest
 from oraku_influx2pg.args import parse_cli_args
 
 logger = logging.getLogger(__name__)

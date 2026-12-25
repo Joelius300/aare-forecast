@@ -16,6 +16,7 @@
 import logging
 
 from aare_train.evaluation.pipeline import evaluation_pipeline_uni
+from aare_train.fetching.training_sources import build_training_sources
 from aare_train.params import read_params
 from aare_train.wrappers.timesfm import TimesFmDarts
 
@@ -29,7 +30,7 @@ def main():
         "TIMESFM": TimesFmDarts(horizon, TimesFmDarts.Version(model_version)),
     }
 
-    evaluation_pipeline_uni(models, params)
+    evaluation_pipeline_uni(models, params, build_training_sources())
 
 
 if __name__ == "__main__":

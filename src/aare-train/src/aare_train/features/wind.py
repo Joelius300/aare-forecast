@@ -1,7 +1,8 @@
 from typing_extensions import override
 from aare_train.features.base.feature import Feature
 from aare_train.preparation import interpolate_continuous, remove_outliers, remove_period
-from aare_influx.field_request import FieldRequest
+from aare.data_source import MEASURED_THEN_FORECAST
+from aare.field_request import FieldRequest
 from aare_train.darts_utils import to_ts
 from darts import TimeSeries
 import numpy as np
@@ -10,13 +11,17 @@ from pandas import DataFrame
 
 class Wind(Feature):
     NAME = "wind"
+    DEFAULT_SOURCE = MEASURED_THEN_FORECAST
 
-    def __init__(self, loc: str):
+    def __init__(self, loc: str, source: str | None = None):
         # TODO think about agg_fn
         self.dir_field = FieldRequest("smn", "dd", "1h", "mean", loc)
         self.mag_field = FieldRequest("smn", "ff", "1h", "mean", loc)
-        super().__init__(self.loc_name(loc), [self.dir_field, self.mag_field])
+        super().__init__(
+            self.loc_name(loc, source), [self.input(self.dir_field, source), self.input(self.mag_field, source)]
+        )
         self.loc = loc
+        self._source_suffix = self.source_suffix(source)
 
     @override
     def cleanup(self, df: DataFrame) -> DataFrame:
@@ -53,8 +58,8 @@ class Wind(Feature):
         dir = df[self.dir_field.name]
         mag = df[self.mag_field.name]
 
-        y_name = f"wind_y_{self.loc}"
-        x_name = f"wind_x_{self.loc}"
+        y_name = f"wind_y_{self.loc}{self._source_suffix}"
+        x_name = f"wind_x_{self.loc}{self._source_suffix}"
         df[y_name] = np.sin(dir) * mag
         df[x_name] = np.cos(dir) * mag
 

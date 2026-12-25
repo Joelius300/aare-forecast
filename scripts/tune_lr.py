@@ -11,6 +11,7 @@ from lightning_fabric import seed_everything
 from optuna.samplers import TPESampler
 
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
+from aare_train.fetching.training_sources import build_training_sources
 from aare_train.params import read_params
 from aare_train.paths import OPTUNA_STORE_URI
 
@@ -34,7 +35,7 @@ def main():
     model_name = "LR"
     run_name = "tune-LR-ridge"
 
-    tuner = LRTuner(model_name, params, features, enabled_regularizations="ridge")
+    tuner = LRTuner(model_name, params, features, build_training_sources(), enabled_regularizations="ridge")
 
     study = optuna.create_study(
         study_name=run_name,

@@ -7,6 +7,7 @@ from datetime import datetime
 from aare_train.evaluation.evaluation import evaluate_model, store_results
 from aare_train.features.registry import FEATURES
 from aare_train.fetching.feature_set import FeatureSet
+from aare_train.fetching.training_sources import build_training_sources
 from aare_train.params import read_params
 from aare_train.storage.model import load_model
 
@@ -33,6 +34,8 @@ class EvalArgs:
     min_lookback_hours: int
     season: tuple[int, int]
     tz: str
+    forecast_archive: str | None
+    as_of: datetime | None
 
 
 def parse_args():
@@ -92,6 +95,18 @@ def parse_args():
         help="Use test data as specified in dvc params. Implies --suffix test.",
     )
 
+    parser.add_argument(
+        "--forecast-archive",
+        default=None,
+        help="Parquet file with archived Meteotest forecasts, needed for pure forecast features (e.g. tt_bern_fc)",
+    )
+    parser.add_argument(
+        "--as-of",
+        default=None,
+        type=datetime.fromisoformat,
+        help="Only use data that was available at this time. Interpreted as local time if no timezone is specified.",
+    )
+
     args = parser.parse_args()
     name, version = (
         args.model.split(MODEL_NAME_SEP, maxsplit=1) if (MODEL_NAME_SEP in args.model) else (args.model, None)
@@ -128,6 +143,8 @@ def parse_args():
         min_lookback_hours,
         season,
         tz,
+        args.forecast_archive,
+        args.as_of.astimezone() if args.as_of else None,
     )
 
 
@@ -138,14 +155,16 @@ def main():
         FEATURES.get_many(meta["features"]["targets"]),
         past=FEATURES.get_many(meta["features"].get("past")),
         future=FEATURES.get_many(meta["features"].get("future")),
+        sources=build_training_sources(args.forecast_archive),
+        as_of=args.as_of,
         split_params=params["split"],  # todo remove, see below
     )
 
     # todo: always use from/to, potentially populated from the split_params, but always use get()
     if args.use_test:
-        targets, _, fc = fs.get_test()
+        targets, pc, fc = fs.get_test()
     else:
-        targets, _, fc = fs.get_val()
+        targets, pc, fc = fs.get_val()
 
     metrics, samples, raw_metrics = evaluate_model(
         model,
@@ -153,6 +172,7 @@ def main():
         args.horizon,
         args.stride,
         args.min_lookback_hours,
+        past_cov=pc,
         future_cov=fc,
         tz=args.tz,
         month_filter=args.season,

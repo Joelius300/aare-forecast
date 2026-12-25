@@ -1,4 +1,7 @@
 import itertools
+from collections.abc import Mapping
+from datetime import datetime
+
 import darts
 from darts import TimeSeries
 from darts.utils.missing_values import extract_subseries
@@ -6,10 +9,10 @@ from darts.utils.ts_utils import retain_period_common_to_all
 
 import pandas as pd
 
+from aare.data_source import DataSource
 from aare_train.features.base.feature import Feature
+from aare_train.fetching.inputs import feature_frame, fetch_inputs
 from aare_train.params import SplitParams
-from aare_train.preparation import resample
-from aare_influx.remote_existenz_store import RemoteExistenzStore
 
 
 # TODO it would be very nice to have the option (maybe per feature) to
@@ -25,8 +28,15 @@ class FeatureSet:
         *,
         past: list[Feature] | None = None,
         future: list[Feature] | None = None,
+        sources: Mapping[str, DataSource],
         split_params: SplitParams | None = None,
+        as_of: datetime | None = None,
     ):
+        """
+        :param sources: Concrete data source per logical source name, see aare.data_source.
+        :param as_of: Only use data that was known at this time. This merely trims the end of the data to mirror the
+          delays during inference. Uses the latest available data if not specified.
+        """
         if not targets:
             raise ValueError("Must provide targets")
 
@@ -36,7 +46,8 @@ class FeatureSet:
         if isinstance(future, list) and not future:
             raise ValueError("Provide None or a non-empty list for future features")
 
-        self._store = RemoteExistenzStore()  # TODO decouple
+        self._sources = sources
+        self._as_of = as_of
         self._targets: list[Feature] = targets if isinstance(targets, list) else [targets]
         self._past = past
         self._future = future
@@ -48,26 +59,18 @@ class FeatureSet:
             self._targets, (self._past if self._past else []), (self._future if self._future else [])
         )
 
-    @property
-    def _all_fields(self):
-        return list(set(field for feature in self._all_features for field in feature.required_fields))
-
-    def _fetch_all(self, period: str | tuple[str, str]) -> pd.DataFrame:
-        return self._store.query(period, self._all_fields)
-
     def _prepare(
-        self, df: pd.DataFrame, min_len: int = 1
+        self, frames: Mapping[str, pd.DataFrame], min_len: int = 1
     ) -> tuple[list[TimeSeries], list[TimeSeries] | None, list[TimeSeries] | None]:
         assert min_len >= 1, f"invalid min_len {min_len}"
-        df = resample(df)
 
         # make all the features and combine them into a single wide series
         # to be able to extract all subseries by removing any missing values.
 
         # every element of these arrays is a single TimeSeries instance with one or more components, potentially with NaNs
-        targets = [f.make(df) for f in self._targets]
-        pc = [f.make(df) for f in self._past] if self._past else None
-        fc = [f.make(df) for f in self._future] if self._future else None
+        targets = [f.make(feature_frame(f, frames)) for f in self._targets]
+        pc = [f.make(feature_frame(f, frames)) for f in self._past] if self._past else None
+        fc = [f.make(feature_frame(f, frames)) for f in self._future] if self._future else None
 
         # flat list of component names per feature type (target, past, future)
         target_comp = [c for feat_ts in targets for c in feat_ts.components]
@@ -103,7 +106,8 @@ class FeatureSet:
         Get clean non-null data for the specified period split into subseries of at least min_len points.
         If end is None, will get all data up to now.
         """
-        return self._prepare(self._fetch_all((start, end) if end else start), min_len)
+        frames = fetch_inputs(self._all_features, self._sources, (start, end) if end else start, self._as_of)
+        return self._prepare(frames, min_len)
 
     def get_train(self, min_len: int = 1):
         """Get clean non-null training data split into subseries of at least min_len points."""

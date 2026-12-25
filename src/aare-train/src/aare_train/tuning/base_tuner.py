@@ -1,7 +1,8 @@
 from abc import ABC, abstractmethod
 from typing import Any
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
+from aare.data_source import DataSource
 from aare_train.models import BaseTrainer
 import mlflow
 from darts.models.forecasting.torch_forecasting_model import TorchForecastingModel
@@ -18,10 +19,13 @@ ModelType = TorchForecastingModel | SKLearnModel
 
 
 class BaseTuner(ABC):
-    def __init__(self, model_name: str, params: Params, features: FeatureIdentifiers):
+    def __init__(
+        self, model_name: str, params: Params, features: FeatureIdentifiers, sources: Mapping[str, DataSource]
+    ):
         self.model_name = model_name
         self.params = params
         self.features = features
+        self.sources = sources
         self.current_run: ActiveRun | None = None
         self._trainer: BaseTrainer | None = None  # lazily created
 

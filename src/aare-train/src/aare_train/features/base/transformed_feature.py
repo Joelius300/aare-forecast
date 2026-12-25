@@ -17,7 +17,7 @@ class TransformedFeature(Feature):
         return "TRANSFORMED"
 
     def __init__(self, base_feature: Feature, suffix: str, transformer: MapperFuncType):
-        super().__init__(base_feature.name + suffix, base_feature.required_fields)
+        super().__init__(base_feature.name + suffix, base_feature.inputs)
         self.base_feature = base_feature
         self._transformer = transformer
         self._suffix = suffix

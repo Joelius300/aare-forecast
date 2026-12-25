@@ -11,6 +11,7 @@ from optuna.pruners import HyperbandPruner
 from optuna.samplers import TPESampler
 
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
+from aare_train.fetching.training_sources import build_training_sources
 from aare_train.params import read_params
 from aare_train.paths import OPTUNA_STORE_URI
 
@@ -39,7 +40,7 @@ def main():
     model_name = "GRU"
     run_name = "tune-gru"
 
-    tuner = GRUTuner(model_name, params, features, batch_size, max_n_epochs)
+    tuner = GRUTuner(model_name, params, features, build_training_sources(), batch_size, max_n_epochs)
 
     study = optuna.create_study(
         study_name=run_name,

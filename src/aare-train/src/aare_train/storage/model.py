@@ -8,7 +8,9 @@ import yaml
 from darts.models.forecasting.forecasting_model import GlobalForecastingModel
 
 from aare_train.compat.types import DataTransformers
-from aare_train.fetching.feature_identifiers import FeatureIdentifiers
+from aare_train.features.registry import FEATURES
+from aare_train.fetching.feature_identifiers import FeatureIdentifiers, all_feature_names
+from aare_train.fetching.inputs import required_sources
 from aare_train.params import read_params
 from aare_train.storage.metadata import AareModel, get_mlflow_info, serialize_model_info, load_model_info
 from aare_train.paths import MODELS_FOLDER
@@ -56,6 +58,11 @@ def model_exists(
     return model_folder.is_dir()
 
 
+def get_required_sources(features: FeatureIdentifiers) -> set[str]:
+    """Get the names of all logical sources needed for the specified features."""
+    return required_sources(FEATURES[name] for name in all_feature_names(features))
+
+
 def save_model(
     name: str,
     version: str,
@@ -100,6 +107,7 @@ def save_model(
         "scalers_path": str(scalers_path_rel),
         "params_path": str(params_path_rel),
         "features": features,
+        "sources": sorted(get_required_sources(features)),
         "hparams": hparams,
         "hparams_internal": _clean_model_params(model.model_params),
         "origin": {

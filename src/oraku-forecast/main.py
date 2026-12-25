@@ -1,17 +1,16 @@
-# ruff: noqa: E402
-# ignore 'imports not at top of file' for this file
+# not all imports are at the top of this file on purpose
 
 from datetime import UTC, datetime
 
 # run duration of the service should ignore the time needed to import packages, but we still want to log it
 import_start_ts = datetime.now(UTC)
 
+import asyncio
 import logging
 from pathlib import Path
-import asyncio
 
-import uvloop
 import pandas as pd
+import uvloop
 from darts import TimeSeries
 from darts.dataprocessing import Pipeline
 from darts.dataprocessing.transformers import InvertibleDataTransformer
@@ -22,22 +21,22 @@ from aare.data_source import DataSource
 from aare.locations import METEOTEST_LOCATIONS
 from aare_influx.remote_existenz_store import RemoteExistenzStore
 from aare_logging.logging import setup_logging
-from aare_timescale.timescale_table import TimescaleTable
 from aare_timescale.postgres import init_db_pool
+from aare_timescale.timescale_table import TimescaleTable
 from aare_train.compat.types import DataTransformers
-from aare_train.storage.metadata import AareModel
 from aare_train.fetching.inputs import assert_sources_wired
-from aare_train.storage.model import get_required_sources, load_model
 from aare_train.params import set_params_file
+from aare_train.storage.metadata import AareModel
+from aare_train.storage.model import get_required_sources, load_model
+from oraku_forecast.args import CliArgs, parse_cli_args
 from oraku_forecast.data.compile_data import get_inference_data, needs_forecast, scale_inference_data
 from oraku_forecast.data.forecast_table_source import ForecastTableSource
-from oraku_forecast.data.sources import build_inference_sources
 from oraku_forecast.data.inference_data import InferenceData
+from oraku_forecast.data.sources import build_inference_sources
 from oraku_forecast.external_sources.external_source import ExternalSource
 from oraku_forecast.external_sources.registry import SourceRegistry, Sources
 from oraku_forecast.persistence.tables.forecast import ForecastTable
 from oraku_forecast.persistence.tables.forecast_meta import ForecastMetaTable
-from oraku_forecast.args import parse_cli_args, CliArgs
 from oraku_forecast.version import __version__
 
 logger = logging.getLogger(__name__)
@@ -58,7 +57,7 @@ async def main_wrapped():
         # unless loki is the problem, log the error so it's easier to see what failed
         try:
             logger.error("Forecast run failed catastrophically", exc_info=e)
-        except:  # noqa: E722
+        except:  # noqa: E722, S110
             pass
 
         # reraise for the app/container to crash
@@ -197,7 +196,7 @@ async def forecast_once(
         # the error here is intended to be stored in the model run metadata.
         status = "failure"
         error = str(e)
-        logger.exception("Couldn't finish the forecast run.", exc_info=True)
+        logger.exception("Couldn't finish the forecast run.")
 
     return forecast, error, status
 
@@ -299,7 +298,7 @@ def predict(
 
     pred = model.predict(**data, **args)  # not sure why pyright is mad here  # pyright: ignore [reportArgumentType]
     if not isinstance(pred, TimeSeries):
-        raise ValueError(f"Model returned '{type(pred)}' instead of TimeSeries.")
+        raise TypeError(f"Model returned '{type(pred)}' instead of TimeSeries.")
 
     if pred.is_stochastic:
         raise ValueError("Model returned a stochastic forecast; not supported yet")

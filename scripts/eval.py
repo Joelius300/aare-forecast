@@ -3,7 +3,6 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 
-
 from aare_train.evaluation.evaluation import evaluate_model, store_results
 from aare_train.features.registry import FEATURES
 from aare_train.fetching.feature_set import FeatureSet

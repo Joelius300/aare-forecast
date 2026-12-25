@@ -1,4 +1,5 @@
 from typing import override
+
 from psycopg_pool import AsyncConnectionPool
 
 from aare_timescale.timescale_table import TimescaleTable

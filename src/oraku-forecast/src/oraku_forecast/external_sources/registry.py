@@ -1,9 +1,9 @@
 from datetime import timedelta
 from typing import TypedDict
 
-from aare.constants import LOC_BERN, LOC_BRGG, LOC_HAGN, LOC_THUN, LOC_BIEL, LOC_INT
 from psycopg_pool import AsyncConnectionPool
 
+from aare.constants import LOC_BERN, LOC_BIEL, LOC_BRGG, LOC_HAGN, LOC_INT, LOC_THUN
 from aare_timescale.timescale_table import TimescaleTable
 from oraku_forecast.external_sources.bafu_flow import BafuFlowSource
 from oraku_forecast.external_sources.external_source import ExternalSource

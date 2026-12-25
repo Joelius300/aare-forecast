@@ -1,7 +1,7 @@
 import logging
 from functools import cache
 from pathlib import Path
-from typing import Optional, cast
+from typing import cast
 
 from aare_train.params.params_types import Params
 from aare_train.paths import PROJECT_ROOT
@@ -35,10 +35,10 @@ class _ParamsManager:
     """
 
     def __init__(self):
-        self._params_file: Optional[Path] = None
+        self._params_file: Path | None = None
         self._read_params_was_called = False
 
-    @cache
+    @cache  # noqa: B019 (is a singleton)
     def _is_dvc(self):
         return (PROJECT_ROOT / ".dvc").is_dir()
 

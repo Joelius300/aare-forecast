@@ -1,7 +1,7 @@
 import logging
-from concurrent.futures import ProcessPoolExecutor
-from typing import Literal, Optional, cast
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
+from typing import Literal, cast
 
 from darts import TimeSeries
 from darts.models.forecasting.forecasting_model import ForecastingModel
@@ -22,8 +22,8 @@ def historical_forecasts(
     past_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     future_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     num_samples=128,
-    data_transformers: Optional[DataTransformers] = None,
-    random_state: Optional[int] = 42,
+    data_transformers: DataTransformers | None = None,
+    random_state: int | None = 42,
 ) -> list[list[TimeSeries]]:
     """Simulate historical forecasts with a pre-trained model on one or more validation series, optionally in parallel."""
     # does some validation and prep, then uses _historical_forecasts_parallel
@@ -71,8 +71,8 @@ def _historical_forecasts_parallel(
     past_cov: TimeSeries | Sequence[TimeSeries] | None,
     future_cov: TimeSeries | Sequence[TimeSeries] | None,
     num_samples: int,
-    data_transformers: Optional[DataTransformers],
-    random_state: Optional[int],
+    data_transformers: DataTransformers | None,
+    random_state: int | None,
 ) -> list[list[TimeSeries]]:
     for name, cov in (("past_cov", past_cov), ("future_cov", future_cov)):
         if cov is not None and not isinstance(cov, TimeSeries) and len(cov) != len(val):
@@ -113,7 +113,7 @@ def _historical_forecasts_parallel(
 
         return [cov[i] for i, _ in prioritized]
 
-    logger.debug(f"Creating historical forecasts for [{', '.join((str(len(i_ts[1])) for i_ts in prioritized))}]")
+    logger.debug(f"Creating historical forecasts for [{', '.join(str(len(i_ts[1])) for i_ts in prioritized)}]")
 
     with ProcessPoolExecutor(max_workers=None if parallel is True else parallel) as pool:
         hf = pool.map(
@@ -142,8 +142,8 @@ def _parallel_forecast_step(
     num_samples: int,
     past_cov: TimeSeries | None,
     future_cov: TimeSeries | None,
-    data_transformers: Optional[DataTransformers],
-    random_state: Optional[int],
+    data_transformers: DataTransformers | None,
+    random_state: int | None,
 ):
     assert past_cov is None or isinstance(past_cov, TimeSeries), "Invalid type of past_cov"
     assert future_cov is None or isinstance(future_cov, TimeSeries), "Invalid type of future_cov"
@@ -173,7 +173,7 @@ def _validate_parallel(
         # not sure if this is a good heuristic, but probably not too bad for us
         # TODO could add a guard that it still uses parallelization if horizon > output_chunk_length
         #  because AR is never optimized IIRC. NOPE, for LR not true anymore since 0.40.0!
-        parallel = False if model.supports_optimized_historical_forecasts else True
+        parallel = not model.supports_optimized_historical_forecasts
     elif parallel is False:
         if not model.supports_optimized_historical_forecasts and len(val) > 1:
             logger.warning(

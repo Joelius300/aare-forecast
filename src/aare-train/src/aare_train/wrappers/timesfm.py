@@ -1,7 +1,7 @@
 """This module is meant to work with timesfm, which only works with Python 3.11"""
 
 import enum
-from typing import Optional, Union, Sequence
+from collections.abc import Sequence
 
 import pandas as pd
 import timesfm
@@ -84,9 +84,9 @@ class TimesFmDarts(GlobalForecastingModel):
 
     def fit(
         self,
-        series: Union[TimeSeries, Sequence[TimeSeries]],
-        past_covariates: Optional[Union[TimeSeries, Sequence[TimeSeries]]] = None,
-        future_covariates: Optional[Union[TimeSeries, Sequence[TimeSeries]]] = None,
+        series: TimeSeries | Sequence[TimeSeries],
+        past_covariates: TimeSeries | Sequence[TimeSeries] | None = None,
+        future_covariates: TimeSeries | Sequence[TimeSeries] | None = None,
     ):
         if past_covariates is not None or future_covariates is not None:
             raise ValueError("Covariates are not supported atm")
@@ -100,16 +100,16 @@ class TimesFmDarts(GlobalForecastingModel):
 
     def predict(
         self,
-        n: Optional[int] = None,
-        series: Optional[Union[TimeSeries, Sequence[TimeSeries]]] = None,
-        past_covariates: Optional[Union[TimeSeries, Sequence[TimeSeries]]] = None,
-        future_covariates: Optional[Union[TimeSeries, Sequence[TimeSeries]]] = None,
+        n: int | None = None,
+        series: TimeSeries | Sequence[TimeSeries] | None = None,
+        past_covariates: TimeSeries | Sequence[TimeSeries] | None = None,
+        future_covariates: TimeSeries | Sequence[TimeSeries] | None = None,
         num_samples: int = 1,
         verbose: bool = False,
         predict_likelihood_parameters: bool = False,
         show_warnings: bool = True,
-        random_state: Optional[int] = None,
-    ) -> Union[TimeSeries, Sequence[TimeSeries]]:
+        random_state: int | None = None,
+    ) -> TimeSeries | Sequence[TimeSeries]:
         if past_covariates is not None or future_covariates is not None:
             raise ValueError("Covariates are not supported atm")
 
@@ -168,12 +168,12 @@ class TimesFmDarts(GlobalForecastingModel):
     def extreme_lags(
         self,
     ) -> tuple[
-        Optional[int],
-        Optional[int],
-        Optional[int],
-        Optional[int],
-        Optional[int],
-        Optional[int],
+        int | None,
+        int | None,
+        int | None,
+        int | None,
+        int | None,
+        int | None,
         int,
     ]:
         return -self.context_length, self.output_chunk_length - 1, None, None, None, None, 0
@@ -182,12 +182,12 @@ class TimesFmDarts(GlobalForecastingModel):
     def _model_encoder_settings(
         self,
     ) -> tuple[
-        Optional[int],
-        Optional[int],
+        int | None,
+        int | None,
         bool,
         bool,
-        Optional[list[int]],
-        Optional[list[int]],
+        list[int] | None,
+        list[int] | None,
     ]:
         raise ValueError("MUST BOTHER WITH encoder settings :(")
 

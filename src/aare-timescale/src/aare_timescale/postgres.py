@@ -1,6 +1,6 @@
+from collections.abc import Mapping, Sequence
 from io import BytesIO
-from typing import TYPE_CHECKING, LiteralString, cast, Any
-from collections.abc import Sequence, Mapping
+from typing import TYPE_CHECKING, Any, LiteralString, cast
 
 import pandas as pd
 import psycopg
@@ -8,7 +8,7 @@ from pandas._typing import WriteBuffer
 from psycopg import AsyncConnection, sql
 from psycopg.abc import Params
 from psycopg.rows import TupleRow
-from psycopg.sql import Composed, SQL
+from psycopg.sql import SQL, Composed
 from psycopg_pool import AsyncConnectionPool
 
 if TYPE_CHECKING:
@@ -47,11 +47,13 @@ async def _copy_to_csv(
 ) -> None:
     if isinstance(query, str):
         query = sql.SQL(query)
-    async with conn.cursor() as cur:
+    async with (
+        conn.cursor() as cur,
         # make sure the query doesn't end with ; somehow, maybe it's automatic?
-        async with cur.copy(sql.SQL("COPY ({query}) TO STDOUT WITH CSV HEADER").format(query=query), params) as copy:
-            async for data in copy:
-                bio.write(data)
+        cur.copy(sql.SQL("COPY ({query}) TO STDOUT WITH CSV HEADER").format(query=query), params) as copy,
+    ):
+        async for data in copy:
+            bio.write(data)
 
 
 async def copy_from_df(conn: AsyncConnection, df: pd.DataFrame, table: str):
@@ -70,15 +72,17 @@ async def copy_from_df(conn: AsyncConnection, df: pd.DataFrame, table: str):
 
     col_list = sql.SQL(", ").join(sql.Identifier(c) for c in df.columns)
 
-    async with conn.cursor() as cur:
+    async with (
+        conn.cursor() as cur,
         # for whatever ungodly reason, it will raise 'invalid input syntax for type timestamp with time zone'
         # if you omit the HEADERs, even though they are supposedly ignored completely, but idk man...
-        async with cur.copy(
+        cur.copy(
             sql.SQL("COPY {table} ({cols}) FROM STDIN WITH CSV HEADER").format(
                 table=sql.Identifier(table), cols=col_list
             )
-        ) as copy:
-            await copy.write(csv)
+        ) as copy,
+    ):
+        await copy.write(csv)
 
 
 def init_db_pool(

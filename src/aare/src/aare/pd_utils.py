@@ -1,12 +1,12 @@
-from collections.abc import Sequence
 import functools
 import logging
-from datetime import tzinfo, datetime
-from typing import cast, overload, Callable
+from collections.abc import Callable, Sequence
+from datetime import datetime, tzinfo
+from typing import cast, overload
 
 import pandas as pd
 
-from aare.constants import TIME, ANYTIME
+from aare.constants import ANYTIME, TIME
 
 logger = logging.getLogger(__name__)
 

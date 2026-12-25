@@ -1,7 +1,7 @@
 from typing import cast
 
-from psycopg_pool import AsyncConnectionPool
 from fastapi import Request
+from psycopg_pool import AsyncConnectionPool
 
 from oraku_api.latest_cache import LatestCache
 from oraku_api.oraku_settings import OrakuSettings

@@ -2,19 +2,19 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Any, cast, overload
 
-from aare_train.features.rainfall import Rainfall
-from aare_train.features.relative_humidity import RelativeHumidity
-from aare_train.features.wind import Wind
-from aare.locations import LOC_ALIAS
 import numpy as np
 from darts.dataprocessing.transformers import Mapper
 
+from aare.locations import LOC_ALIAS
 from aare_train.features.air_temp import AirTemp
 from aare_train.features.base.feature import SOURCE_SUFFIXES, Feature
 from aare_train.features.base.transformed_feature import MapperFuncType, TransformedFeature
 from aare_train.features.flow import Flow
+from aare_train.features.rainfall import Rainfall
+from aare_train.features.relative_humidity import RelativeHumidity
 from aare_train.features.sunshine import Sunshine
 from aare_train.features.water_temp import WaterTemp
+from aare_train.features.wind import Wind
 
 
 def _get_ma_transform(n: str) -> MapperFuncType:
@@ -52,7 +52,7 @@ class FeatureRegistry:
         if additional_features:
             self._supported_features.extend(additional_features)
 
-        self._supported_locations = set([loc.lower() for loc in LOC_ALIAS.keys()])
+        self._supported_locations = {loc.lower() for loc in LOC_ALIAS}
         self._feature_lookup = {cls.base_name(): cls for cls in self._supported_features}
 
         self._simple_transformers: dict[str, MapperFuncType] = {

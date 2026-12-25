@@ -1,16 +1,16 @@
 import argparse
 import asyncio
-from collections.abc import Sequence
 import logging
 import os
 import random
+import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import subprocess
 
 import psycopg
-from psycopg import sql
 import uvloop
+from psycopg import sql
 
 from aare_train.paths import DATA_FOLDER
 
@@ -22,7 +22,7 @@ pg_connect = psycopg.AsyncConnection.connect
 
 
 def dokku_cmd(host: str, *cmd: str):
-    return subprocess.run(["ssh", f"dokku@{host}"] + list(cmd))
+    return subprocess.run(["ssh", f"dokku@{host}"] + list(cmd), check=False)
 
 
 class ExposePostgresPort:
@@ -126,15 +126,17 @@ async def main():
             return
 
     with ExposePostgresPort(args.dokku_host, args.db_name, args.expose_port):
-        async with await pg_connect(
-            f"host={args.dokku_host} port={args.expose_port} dbname={args.db_name.replace('-', '_')} "
-            + f"user={args.source_db_user} password={args.source_db_password}"
-        ) as source_db:
-            async with await pg_connect(args.destination_db) as dest_db:
-                now = datetime.now(UTC)
-                await copy_data(source_db, dest_db, args.tables, args.since, args.clear)
-                if args.should_update_timestamp:
-                    last_sync_file.write_text(now.isoformat())
+        async with (
+            await pg_connect(
+                f"host={args.dokku_host} port={args.expose_port} dbname={args.db_name.replace('-', '_')} "
+                + f"user={args.source_db_user} password={args.source_db_password}"
+            ) as source_db,
+            await pg_connect(args.destination_db) as dest_db,
+        ):
+            now = datetime.now(UTC)
+            await copy_data(source_db, dest_db, args.tables, args.since, args.clear)
+            if args.should_update_timestamp:
+                last_sync_file.write_text(now.isoformat())
 
 
 async def copy_data(
@@ -170,21 +172,23 @@ async def copy_table(
     logger.info(f"Pulling {count} rows from '{table}' on source db.")
 
     # sorting by first and second column -> run_ts & time or run_ts and whatever. just so it's prettier.
-    async with source_db.cursor().copy(
-        sql.SQL("""COPY (
+    async with (
+        source_db.cursor().copy(
+            sql.SQL("""COPY (
             SELECT * FROM {table}
             WHERE run_ts >= {since}
             ORDER BY 1, 2
         ) TO STDOUT (FORMAT BINARY)
         """).format(**table_since_params),
-    ) as source_copy:
-        async with dest_db.cursor().copy(
+        ) as source_copy,
+        dest_db.cursor().copy(
             sql.SQL("COPY {table} FROM STDIN (FORMAT BINARY)").format(table=sql.Identifier(table))
-        ) as dest_copy:
-            async for chunk in source_copy:
-                # for this to work, the tables must be exactly identical (down to order and type).
-                # also the same postgres and timescale version if possible.
-                await dest_copy.write(chunk)
+        ) as dest_copy,
+    ):
+        async for chunk in source_copy:
+            # for this to work, the tables must be exactly identical (down to order and type).
+            # also the same postgres and timescale version if possible.
+            await dest_copy.write(chunk)
 
     logger.info(f"Inserted {count} rows into '{table}' on destination db.")
 

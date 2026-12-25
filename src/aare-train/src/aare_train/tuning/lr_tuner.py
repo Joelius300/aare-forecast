@@ -1,16 +1,17 @@
 from collections.abc import Mapping, Sequence
+
+from optuna import Study, Trial
+from optuna.pruners import BasePruner
+from optuna.trial import FrozenTrial
+from optuna.trial._state import TrialState
 from typing_extensions import override
 
 from aare.data_source import DataSource
 from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
+from aare_train.models.lr_trainer import LRTrainer, RegularizationType
 from aare_train.params.params_types import Params
 from aare_train.tuning.base_tuner import BaseTuner, ModelType
-from aare_train.models.lr_trainer import LRTrainer, RegularizationType
-from optuna import Study, Trial
-from optuna.trial import FrozenTrial
-from optuna.trial._state import TrialState
-from optuna.pruners import BasePruner
 
 
 class DuplicateLagsPruner(BasePruner):

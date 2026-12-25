@@ -1,9 +1,10 @@
 from abc import ABC, abstractmethod
+
 import pandas as pd
 from darts import TimeSeries
 
-from aare_train.params import read_params
 from aare.data_source import FORECAST, MEASURED, MEASURED_THEN_FORECAST, Input
+from aare_train.params import read_params
 
 SOURCE_SUFFIXES = {
     "fc": FORECAST,
@@ -98,7 +99,6 @@ class Feature(ABC):
         have to have the same columns as the input. The frequency / number of rows must
         not be changed in this transformation.
         """
-        pass
 
     @abstractmethod
     def transform(self, df: pd.DataFrame) -> TimeSeries:
@@ -106,7 +106,6 @@ class Feature(ABC):
         Transform the original, cleaned data into the feature TimeSeries.
         Functional transformations like taking the root should be done here.
         """
-        pass
 
     def make(self, df: pd.DataFrame) -> TimeSeries:
         """Makes the feature by first calling cleanup, then transform."""

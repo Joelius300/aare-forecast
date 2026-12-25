@@ -1,7 +1,7 @@
 import logging
 import sys
 
-from darts.models import GlobalNaiveSeasonal, GlobalNaiveAggregate
+from darts.models import GlobalNaiveAggregate, GlobalNaiveSeasonal
 
 from aare_train.evaluation.pipeline import evaluation_pipeline_uni
 from aare_train.fetching.training_sources import build_training_sources

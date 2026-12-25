@@ -1,21 +1,21 @@
 import logging
-from typing import TypedDict, Literal, cast
+from typing import Literal, TypedDict, cast
 
 from aare.constants import (
     LOC_BERN,
     LOC_BERN_SMN,
-    LOC_BRNZ,
-    LOC_THUN,
-    LOC_THUN_SMN,
-    LOC_INT,
-    LOC_INT_SMN,
-    LOC_BRNZ_SMN,
-    LOC_HAGN,
-    LOC_HAGN_SMN,
     LOC_BIEL,
     LOC_BIEL_SMN,
     LOC_BRGG,
     LOC_BRGG_SMN,
+    LOC_BRNZ,
+    LOC_BRNZ_SMN,
+    LOC_HAGN,
+    LOC_HAGN_SMN,
+    LOC_INT,
+    LOC_INT_SMN,
+    LOC_THUN,
+    LOC_THUN_SMN,
 )
 
 logger = logging.getLogger(__name__)

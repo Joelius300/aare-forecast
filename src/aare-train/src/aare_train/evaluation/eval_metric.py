@@ -1,5 +1,5 @@
-from dataclasses import dataclass, asdict
-from typing import cast, Optional
+from dataclasses import asdict, dataclass
+from typing import ClassVar, cast
 
 import numpy as np
 from darts import TimeSeries
@@ -10,7 +10,7 @@ from darts.metrics import mae, rmse
 class EvalMetric:
     """Collection of applicable metrics for point forecasts on the temperature. MAE has prio."""
 
-    METRICS = dict(mae=mae, rmse=rmse)
+    METRICS: ClassVar = dict(mae=mae, rmse=rmse)
 
     mae: float
     """
@@ -33,11 +33,11 @@ class EvalMetric:
     """
 
     # Currently only std of many different forecasts, NOT std for the different point-errors within a forecast
-    mae_std: Optional[float] = None
+    mae_std: float | None = None
     """STD of MAE, if this is an aggregated metric over many forecasts."""
-    rmse_std: Optional[float] = None
+    rmse_std: float | None = None
     """STD of RMSE, if this is an aggregated metric over many forecasts."""
-    madpd_std: Optional[float] = None
+    madpd_std: float | None = None
     """STD of MADPD, if this is an aggregated metric over many forecasts."""
 
     def __repr__(self):
@@ -60,7 +60,7 @@ class EvalMetric:
         return EvalMetric(**metrics)
 
     @classmethod
-    def from_row(cls, values: np.ndarray, std: Optional[np.ndarray] = None):
+    def from_row(cls, values: np.ndarray, std: np.ndarray | None = None):
         return EvalMetric(
             mae=values[0],
             rmse=values[1],

@@ -109,7 +109,7 @@ def scale_inference_data(data: InferenceData, scalers: DataTransformers | None) 
 
     # if scalers are provided, it's expected that all targets and covariates have a scaler
     # ps. it's hard to tell the type system that data and scalers have the same keys
-    for key in data.keys():
+    for key in data:
         assert key in scalers, f"Scalers dict was provided, but for '{key}' there wasn't one"
         scaled[key] = scalers[key].transform(data[key])
 

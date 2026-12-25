@@ -1,13 +1,13 @@
 from datetime import datetime
-from typing import TYPE_CHECKING, Optional, Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import pandas as pd
 from typing_extensions import deprecated
 
 from aare.constants import TEMP, TIME
-from aare_train.params import read_params
 from aare.pd_utils import between, fill_with_hard_limit
+from aare_train.params import read_params
 
 if TYPE_CHECKING:
     from darts import TimeSeries
@@ -21,7 +21,7 @@ def _resample(df: pd.DataFrame, freq: str) -> pd.DataFrame:
     return df.set_index(TIME).resample(freq, closed="left", label="left").first().reset_index(TIME)
 
 
-def resample(df: pd.DataFrame, freq: Optional[str] = None) -> pd.DataFrame:
+def resample(df: pd.DataFrame, freq: str | None = None) -> pd.DataFrame:
     """
     Resample the dataframe to the (in the params.yaml) specified frequency/resolution.
     It takes the first and labels the first data point (left). So 08:00 and 08:15 will be
@@ -103,9 +103,9 @@ def _interpolate_continuous(
 
 def interpolate_continuous(
     df: pd.DataFrame,
-    linear_gap_bound: Optional[int],
-    cubic_gap_bound: Optional[int],
-    median_gap_bound: Optional[int],
+    linear_gap_bound: int | None,
+    cubic_gap_bound: int | None,
+    median_gap_bound: int | None,
     drop_filled: bool,
     columns: str | list[str] | None = TEMP,
 ) -> pd.DataFrame:

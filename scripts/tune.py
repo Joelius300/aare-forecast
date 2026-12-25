@@ -3,14 +3,6 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from aare.constants import RANDOM_SEED
-from aare_train.cli.parsing import parse_features
-from aare_train.tuning.gru_tuner import GRUTuner
-from aare_train.tuning.lr_tuner import LRTuner, DuplicateLagsPruner
-from aare_train.tuning.tsmixer_tuner import TSMixerTuner
-from aare_train.fetching.training_sources import build_training_sources
-from aare_train.params import read_params
-from aare_train.paths import OPTUNA_STORE_URI
 import matplotlib.pyplot as plt
 import mlflow
 import optuna
@@ -18,6 +10,16 @@ import torch
 from lightning_fabric import seed_everything
 from optuna.pruners import HyperbandPruner
 from optuna.samplers import TPESampler
+
+from aare.constants import RANDOM_SEED
+from aare_train.cli.parsing import parse_features
+from aare_train.fetching.training_sources import build_training_sources
+from aare_train.models.lr_trainer import RegularizationType
+from aare_train.params import read_params
+from aare_train.paths import OPTUNA_STORE_URI
+from aare_train.tuning.gru_tuner import GRUTuner
+from aare_train.tuning.lr_tuner import DuplicateLagsPruner, LRTuner
+from aare_train.tuning.tsmixer_tuner import TSMixerTuner
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +32,7 @@ class TuneArgs:
     study_name: str | None
     batch_size: int
     max_epochs: int
+    lr_regularization: RegularizationType
 
 
 def parse_args():
@@ -157,7 +160,7 @@ def main():
                 study.enqueue_trial(trial_params, user_attrs={"initial_trial_of": tuner.model_name})
 
         # run optimization
-        logger.info(f"Starting optimization (n_trials={args.n_trials or 'unlimited'})")
+        logger.info("Starting optimization (unlimited trials)")
         study.optimize(tuner)
 
         logger.info(f"Best trial: {study.best_trial.number} with MAE={study.best_value:.3f}")

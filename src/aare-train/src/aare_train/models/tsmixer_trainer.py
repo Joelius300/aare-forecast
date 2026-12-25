@@ -1,11 +1,13 @@
-from typing_extensions import override, Any
+from typing import Any
+
+import torch
+import torchmetrics
+from darts.models import TSMixerModel
+from torch import nn
+from torchmetrics import MetricCollection
+from typing_extensions import override
 
 from aare_train.models.base_trainer import BaseTrainer, ModelType
-from darts.models import TSMixerModel
-import torch
-import torch.nn as nn
-from torchmetrics import MetricCollection
-import torchmetrics
 
 
 class TSMixerTrainer(BaseTrainer):

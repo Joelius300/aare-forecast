@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, tzinfo
-from typing import cast, LiteralString
+from typing import LiteralString, cast
 
 import pandas as pd
 from psycopg import AsyncConnection
@@ -8,7 +8,6 @@ from psycopg.rows import dict_row
 from aare.locations import LOC_ALIAS
 from aare_timescale.forecasts import select_forecasts
 from aare_timescale.postgres import copy_to_df
-
 from oraku_api.dto import ModelInfo
 
 

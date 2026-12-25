@@ -1,6 +1,8 @@
 from pathlib import Path
+
 from fastapi import APIRouter
 from fastapi.responses import FileResponse
+
 from oraku_api.dto import Config
 from oraku_api.oraku_settings import settings
 

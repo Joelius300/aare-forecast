@@ -13,12 +13,12 @@ def _():
 
 @app.cell
 def _():
-    from datetime import datetime
     import subprocess
+    from datetime import datetime
 
+    import plotly.express as px
     import polars as pl
     import polars.selectors as cs
-    import plotly.express as px
     import psycopg_pool
     import pytz
 
@@ -242,7 +242,16 @@ def _(cs, hist_run_ts, pl):
 def _(hist_run_ts, pl, subprocess):
     if False:
         proc = subprocess.Popen(
-            "uv run src/oraku-forecast/main.py --logging-level INFO --model-path data/models/nowcasting_temp-1.0/nowcasting_temp-1.0.json --simulate-runts".split()
+            [
+                "uv",
+                "run",
+                "src/oraku-forecast/main.py",
+                "--logging-level",
+                "INFO",
+                "--model-path",
+                "data/models/nowcasting_temp-1.0/nowcasting_temp-1.0.json",
+                "--simulate-runts",
+            ]
             # + simulation_run_ts  # <-- subsampled, see above
             + hist_run_ts.select(pl.col("run_ts").dt.to_string()).to_series().to_list()  # <-- all extracted run_ts
         )

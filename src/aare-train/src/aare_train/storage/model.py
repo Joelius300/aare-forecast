@@ -2,7 +2,7 @@ import logging
 import pickle
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal, cast, overload
+from typing import Any, cast, overload
 
 import yaml
 from darts.models.forecasting.forecasting_model import GlobalForecastingModel
@@ -12,8 +12,8 @@ from aare_train.features.registry import FEATURES
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers, all_feature_names
 from aare_train.fetching.inputs import required_sources
 from aare_train.params import read_params
-from aare_train.storage.metadata import AareModel, get_mlflow_info, serialize_model_info, load_model_info
 from aare_train.paths import MODELS_FOLDER
+from aare_train.storage.metadata import AareModel, get_mlflow_info, load_model_info, serialize_model_info
 
 # Using with_suffix on paths with multipart suffixes will give you wrong paths because it only changes the last part.
 META_SUFFIX = ".json"
@@ -163,7 +163,7 @@ def load_model_meta(
 
     # turn all the relative paths in the json into absolute paths for easier handling
     model_folder = meta_path.parent
-    for key in meta.keys():
+    for key in meta:
         if key.endswith("_path"):
             _make_abs_path(meta, model_folder, key)
 
@@ -194,15 +194,15 @@ def load_model_from_meta(
 def load_model(
     meta_path: str | Path,
     *,
-    name: Literal[None] = None,
-    version: Literal[None] = None,
+    name: None = None,
+    version: None = None,
 ) -> tuple[AareModel, GlobalForecastingModel, DataTransformers | None]:
     pass
 
 
 @overload
 def load_model(
-    meta_path: Literal[None] = None,
+    meta_path: None = None,
     *,
     name: str,
     version: str | None,

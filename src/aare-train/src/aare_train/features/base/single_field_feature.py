@@ -3,11 +3,11 @@ import logging
 import pandas as pd
 from darts import TimeSeries
 
-from aare_train.features.base.feature import Feature
-from aare_train.preparation import remove_outliers, interpolate_continuous
 from aare.data_source import Input
 from aare.field_request import FieldRequest
 from aare_train.darts_utils import to_ts
+from aare_train.features.base.feature import Feature
+from aare_train.preparation import interpolate_continuous, remove_outliers
 
 logger = logging.getLogger(__name__)
 

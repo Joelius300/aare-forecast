@@ -9,7 +9,7 @@ def trav(json: Any, *path: str) -> Any:
         if cur is None:
             raise ValueError(f"Object at '{'.'.join(traversed)}' is None, cannot traverse further to '{seg}'")
         if not isinstance(cur, dict):
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004 (documented)
                 f"Passed json has reached a non-dict at '{'.'.join(traversed)}', but tried to keep going deeper with '{seg}'"
             )
         if seg not in cur:

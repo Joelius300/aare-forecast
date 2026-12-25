@@ -6,9 +6,8 @@ import pandas as pd
 from psycopg import sql
 from psycopg_pool import AsyncConnectionPool
 
-from aare_train.storage.metadata import AareModel
 from aare_timescale.timescale_table import TimescaleTable
-
+from aare_train.storage.metadata import AareModel
 from oraku_forecast.args import CliArgs
 
 

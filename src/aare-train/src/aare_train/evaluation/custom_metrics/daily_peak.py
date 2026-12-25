@@ -1,12 +1,9 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import tzinfo
-from typing import Callable, Optional, Union
-from typing_extensions import deprecated
 
 import darts
 import numpy as np
 import pandas as pd
-
 from darts import TimeSeries
 from darts.metrics.utils import (
     METRIC_OUTPUT_TYPE,
@@ -16,6 +13,7 @@ from darts.metrics.utils import (
     multi_ts_support,
     multivariate_support,
 )
+from typing_extensions import deprecated
 
 SHORTEST_MONTH = pd.Timedelta(days=28)
 
@@ -80,14 +78,14 @@ def _get_peaks(arr: np.ndarray):
 @multi_ts_support
 @multivariate_support
 def dpd(
-    actual_series: Union[TimeSeries, Sequence[TimeSeries]],
-    pred_series: Union[TimeSeries, Sequence[TimeSeries]],
+    actual_series: TimeSeries | Sequence[TimeSeries],
+    pred_series: TimeSeries | Sequence[TimeSeries],
     intersect: bool = True,
     *,
-    q: Optional[Union[float, list[float], tuple[np.ndarray, pd.Index]]] = None,
-    time_reduction: Optional[Callable[..., np.ndarray]] = None,
-    component_reduction: Optional[Callable[[np.ndarray], float]] = np.nanmean,
-    series_reduction: Optional[Callable[[np.ndarray], Union[float, np.ndarray]]] = None,
+    q: float | list[float] | tuple[np.ndarray, pd.Index] | None = None,
+    time_reduction: Callable[..., np.ndarray] | None = None,
+    component_reduction: Callable[[np.ndarray], float] | None = np.nanmean,
+    series_reduction: Callable[[np.ndarray], float | np.ndarray] | None = None,
     n_jobs: int = 1,
     verbose: bool = False,
     tz: str | tzinfo | None = None,
@@ -144,14 +142,14 @@ def dpd(
 @multi_ts_support
 @multivariate_support
 def adpd(
-    actual_series: Union[TimeSeries, Sequence[TimeSeries]],
-    pred_series: Union[TimeSeries, Sequence[TimeSeries]],
+    actual_series: TimeSeries | Sequence[TimeSeries],
+    pred_series: TimeSeries | Sequence[TimeSeries],
     intersect: bool = True,
     *,
-    q: Optional[Union[float, list[float], tuple[np.ndarray, pd.Index]]] = None,
-    time_reduction: Optional[Callable[..., np.ndarray]] = None,
-    component_reduction: Optional[Callable[[np.ndarray], float]] = np.nanmean,
-    series_reduction: Optional[Callable[[np.ndarray], Union[float, np.ndarray]]] = None,
+    q: float | list[float] | tuple[np.ndarray, pd.Index] | None = None,
+    time_reduction: Callable[..., np.ndarray] | None = None,
+    component_reduction: Callable[[np.ndarray], float] | None = np.nanmean,
+    series_reduction: Callable[[np.ndarray], float | np.ndarray] | None = None,
     n_jobs: int = 1,
     verbose: bool = False,
     tz: str | tzinfo | None = None,
@@ -179,14 +177,14 @@ def adpd(
 @multi_ts_support
 @multivariate_support
 def sdpd(
-    actual_series: Union[TimeSeries, Sequence[TimeSeries]],
-    pred_series: Union[TimeSeries, Sequence[TimeSeries]],
+    actual_series: TimeSeries | Sequence[TimeSeries],
+    pred_series: TimeSeries | Sequence[TimeSeries],
     intersect: bool = True,
     *,
-    q: Optional[Union[float, list[float], tuple[np.ndarray, pd.Index]]] = None,
-    time_reduction: Optional[Callable[..., np.ndarray]] = None,
-    component_reduction: Optional[Callable[[np.ndarray], float]] = np.nanmean,
-    series_reduction: Optional[Callable[[np.ndarray], Union[float, np.ndarray]]] = None,
+    q: float | list[float] | tuple[np.ndarray, pd.Index] | None = None,
+    time_reduction: Callable[..., np.ndarray] | None = None,
+    component_reduction: Callable[[np.ndarray], float] | None = np.nanmean,
+    series_reduction: Callable[[np.ndarray], float | np.ndarray] | None = None,
     n_jobs: int = 1,
     verbose: bool = False,
     tz: str | tzinfo | None = None,
@@ -215,14 +213,14 @@ def sdpd(
 @multi_ts_support
 @multivariate_support
 def madpd(
-    actual_series: Union[TimeSeries, Sequence[TimeSeries]],
-    pred_series: Union[TimeSeries, Sequence[TimeSeries]],
+    actual_series: TimeSeries | Sequence[TimeSeries],
+    pred_series: TimeSeries | Sequence[TimeSeries],
     intersect: bool = True,
     *,
-    q: Optional[Union[float, list[float], tuple[np.ndarray, pd.Index]]] = None,
-    time_reduction: Optional[Callable[..., np.ndarray]] = None,
-    component_reduction: Optional[Callable[[np.ndarray], float]] = np.nanmean,
-    series_reduction: Optional[Callable[[np.ndarray], Union[float, np.ndarray]]] = None,
+    q: float | list[float] | tuple[np.ndarray, pd.Index] | None = None,
+    time_reduction: Callable[..., np.ndarray] | None = None,
+    component_reduction: Callable[[np.ndarray], float] | None = np.nanmean,
+    series_reduction: Callable[[np.ndarray], float | np.ndarray] | None = None,
     n_jobs: int = 1,
     verbose: bool = False,
     tz: str | tzinfo | None = None,
@@ -250,14 +248,14 @@ def madpd(
 @multi_ts_support
 @multivariate_support
 def rmsdpd(
-    actual_series: Union[TimeSeries, Sequence[TimeSeries]],
-    pred_series: Union[TimeSeries, Sequence[TimeSeries]],
+    actual_series: TimeSeries | Sequence[TimeSeries],
+    pred_series: TimeSeries | Sequence[TimeSeries],
     intersect: bool = True,
     *,
-    q: Optional[Union[float, list[float], tuple[np.ndarray, pd.Index]]] = None,
-    time_reduction: Optional[Callable[..., np.ndarray]] = None,
-    component_reduction: Optional[Callable[[np.ndarray], float]] = np.nanmean,
-    series_reduction: Optional[Callable[[np.ndarray], Union[float, np.ndarray]]] = None,
+    q: float | list[float] | tuple[np.ndarray, pd.Index] | None = None,
+    time_reduction: Callable[..., np.ndarray] | None = None,
+    component_reduction: Callable[[np.ndarray], float] | None = np.nanmean,
+    series_reduction: Callable[[np.ndarray], float | np.ndarray] | None = None,
     n_jobs: int = 1,
     verbose: bool = False,
     tz: str | tzinfo | None = None,

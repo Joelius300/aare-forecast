@@ -2,10 +2,10 @@ import logging
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from typing import cast
-from typing_extensions import deprecated
 
 import pandas as pd
 from influxdb_client import InfluxDBClient  # pyright: ignore [reportPrivateImportUsage]
+from typing_extensions import deprecated
 
 from aare.constants import TIME
 from aare.data_source import IngestionDelays, Period, get_ingestion_delay
@@ -186,7 +186,7 @@ postProc = (tables=<-) =>
         if (
             not keep_loc
             and "loc" in cols
-            and (locations is None or isinstance(locations, int) or isinstance(locations, str) or len(locations) == 1)
+            and (locations is None or isinstance(locations, (int, str)) or len(locations) == 1)
         ):
             unnecessary_cols.append("loc")
 
@@ -255,7 +255,7 @@ postProc = (tables=<-) =>
         Will raise if influx does not return any data. Set return_empty=True to instead get an empty DataFrame with
         possibly wrong columns (schema mismatch between success and failure).
         """
-        if isinstance(fields, str) or isinstance(fields, FieldRequest):
+        if isinstance(fields, (str, FieldRequest)):
             fields = [fields]
 
         # TODO allow filtering for months

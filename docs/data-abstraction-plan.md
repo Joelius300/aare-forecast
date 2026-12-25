@@ -1,11 +1,4 @@
-# Data abstraction plan (rev 3)
-
-Status: **draft for review, nothing implemented.** Breaking changes are accepted; no backwards compatibility is kept.
-
-Rev 3 changes:
-- Routing is **declared by each feature input** (variable + logical source + optional time split), not by a pattern table over variables. This is what makes both of your future-covariate shapes possible (see "Two supported shapes").
-- `as_of` is applied by **measurement sources** (Influx) via ingestion delays, and left unset at inference.
-- The `RoutedSource` / `SplitSource` / route-pattern machinery from rev 2 is gone. It is replaced by a plain `dict[str, DataFrame]` of per-source frames, which is what `external_data` already is today.
+# Data abstraction plan
 
 ## Problem
 
@@ -43,6 +36,8 @@ class Input:
     source: str                      # logical source: "measured", "forecast", ...
     before_split: str | None = None  # if set: use this logical source before split_at, `source` from split_at on
 ```
+
+`before_split` can be used to make features that behave differently at training time and inference time (like the current air temperature, which only uses data from measurements during training but uses measurements for past data and forecast for future data during inference).
 
 Examples (feature code would only change at construction):
 
@@ -82,6 +77,8 @@ def feature_frame(feature, frames, split_at=None) -> DataFrame:
 
 - `split_at` is only passed by inference and simulation (= `run_ts`). Training passes `None`, so a spliced input just uses its `source` for the whole window, and the run_ts of archived forecasts only matters inside the source (resolved via `as_of`/`agg` at retrieval, then dropped). If you want \"perfect forecast\" training, wire `forecast -> influx_store`.
 - Frames are namespaced per logical source, so `tt_bern` from "measured" and `tt_bern` from "forecast" never collide, even in the same model.
+  Features stay unique though and must specify which logical source their
+  fields come from.
 - `FeatureSet` and `get_inference_data` both call these two functions, so training, eval, simulation and inference share one path. This replaces `_fetch_future`, `_fetch_target`, `_pull_influx` and `FeatureSet._fetch_all`.
 - Periods may differ per logical source (inference: measured = `[run_ts - lag, run_ts]`, forecast = `[run_ts - lag, run_ts + horizon]`), so `period` can be a dict keyed by logical source.
 
@@ -105,7 +102,7 @@ For B at inference: the forecast frame for the past part of the window needs *ea
 
 ### 8. Aggregating overlapping historical forecasts (kept minimal)
 
-Archived forecasts are long-form `(run_ts, time, value)` with overlapping runs. `ParquetSource` / `ForecastTableSource` take an `agg` callable `(long_df, as_of) -> series per time`, defaulting to "latest run with `run_ts <= as_of`". A couple of one-liner variants (`latest_run_before(hours)`, `mean_of_runs(n)`, `fixed_lead(hours)`) can be added later in one file. Nothing more is built now.
+Archived forecasts are long-form `(run_ts, time, value)` with overlapping runs. `ParquetSource` / `ForecastTableSource` take an `agg` callable `(long_df, as_of) -> series per time`, defaulting to "latest run with `run_ts <= as_of`". A couple of one-liner variants (`latest_run_before(hours)`, `mean_of_runs(n)`, `fixed_lead(hours)`) could be added later in one file. Nothing more is built now.
 
 ### 9. Lazy fetching in simulation
 
@@ -116,9 +113,9 @@ The needed logical sources are just `{inp.source, inp.before_split} for f in fea
 - Delete `external_sources/translations.py` (`MEAS_TRANS`).
 - Remove both `TODO decouple` sites.
 - `external_data: dict[str, DataFrame]` + `get_inference_data` merge into `fetch_inputs` + `feature_frame`.
-- Revisit `AareDataset` (deprecated): delete if nothing uses it.
+- Revisit `AareDataset` (deprecated): delete if nothing uses it, but notebooks must keep working too if possible.
 
-## Phases (each shippable on its own)
+## Phases
 
 1. **Move `FieldRequest` to `aare`.** Pure refactor of imports (features, `aare-influx`, `oraku-influx2pg`, `compile_data`).
 2. **Protocol, `Input`, `fetch_inputs` / `feature_frame`, injection.** All features declare `Input(..., "measured")`; `FeatureSet` takes `sources`; behaviour unchanged. Removes the `FeatureSet` TODO.
@@ -127,20 +124,13 @@ The needed logical sources are just `{inp.source, inp.before_split} for f in fea
 5. **`ParquetSource` + `agg` strategies**, plus the Chronos-style feature variants (shape B) and a training script wiring.
 6. **Archive source** for measurements (reuses the ingestion-delay mapping from step 4).
 
-## Decided (from your answers)
+## Decided from review
 
 - Sync interface.
 - As-of is approximated via per-variable ingestion delay; `as_of` set in training/simulation, unset at inference.
 - `agg_fn` / `freq` stay on `FieldRequest`; naming collisions are accepted by design.
 - Per-individual-source swapping between training and inference; breaking changes OK.
 - Flattening overlapping forecasts is a pluggable `agg` callable, not a big investment.
-
-## Also decided (rev 3 review)
-
 - Spliced inputs only splice when `split_at` is given (inference/simulation). Training uses one source per input over the whole window.
 - `as_of` may optionally be set in training/eval too (it only trims the tail, mirroring the real-time ingestion delay at inference); default unset, controlled by a parameter.
 - As-of filtering happens before aggregation (see section 7).
-
-## Open questions
-
-None outstanding. Ready for your go-ahead on phase 1.

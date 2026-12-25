@@ -24,7 +24,8 @@ dev = [
     "nbstripout>=0.8.1",
     "optuna>=4.3.0",
     "optuna-dashboard>=0.18.0",
-    "pandas-stubs>=2.3.0.250703",
+    # pandas has no usable types itself. keep in line with the pandas version (<3)
+    "pandas-stubs>=2.3.0.250703,<3",
     "plotly>=6.1.2",
     "polars>=1.35.2",
     "psutil>=7.0.0",
@@ -70,8 +71,10 @@ override-dependencies = [
     "pyod; sys_platform == 'never'",
     # these are large dependencies of packages that we (probably) cannot remove fully (e.g. matplotlib)
     # but don't break anything if removed
-    "fontTools; sys_platform == 'never'",
     "aiohttp; sys_platform == 'never'",
+    # darts caps these on Intel macs (no more wheels), which would hold back numpy on all platforms
+    "numba>=0.63",
+    "llvmlite>=0.46",
     # many large packages we simply cannot remove like xarray, scipy, statsmodels, matplotlib
     # because darts or its dependencies import them.
     # these dependencies are only used during development, so they could be removed

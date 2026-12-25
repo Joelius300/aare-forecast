@@ -2,7 +2,7 @@ import logging
 import json
 import importlib
 from pathlib import Path, PosixPath, WindowsPath
-from typing import TypedDict, cast, Any
+from typing import NotRequired, TypedDict, cast, Any
 
 from darts.models.forecasting.forecasting_model import GlobalForecastingModel
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
@@ -41,6 +41,7 @@ class AareModel(TypedDict):
     scalers_path: str
     params_path: str
     features: FeatureIdentifiers
+    sources: NotRequired[list[str]]  # names of the logical sources the features need, missing for older models
     hparams: dict[str, Any]
     hparams_internal: dict[str, Any]  # darts exposes the params for the underlying model
     origin: OriginInfo

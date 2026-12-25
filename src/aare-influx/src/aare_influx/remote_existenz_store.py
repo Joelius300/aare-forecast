@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Iterable, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import cast
 from typing_extensions import deprecated
 
@@ -8,10 +8,17 @@ import pandas as pd
 from influxdb_client import InfluxDBClient  # pyright: ignore [reportPrivateImportUsage]
 
 from aare.constants import TIME
-from aare_influx.field_request import FieldRequest
+from aare.data_source import IngestionDelays, Period, get_ingestion_delay
+from aare.field_request import FieldRequest
 from aare.pd_utils import join_many
 
 logger = logging.getLogger(__name__)
+
+# observed delays between a measurement and its appearance in influx, see notebook 25
+DEFAULT_INGESTION_DELAYS: IngestionDelays = {
+    ("hydro", None): timedelta(minutes=8),
+    ("smn", None): timedelta(minutes=15),
+}
 
 
 def _chain_equality(
@@ -32,7 +39,6 @@ def _chain_equality(
     return "(r) => " + (f" {separator} ".join([f'r["{column}"] == {q}{value}{q}' for value in values]))
 
 
-Period = str | datetime | tuple[str | datetime, str | datetime]
 Locations = str | int | list[str | int] | None
 
 
@@ -61,9 +67,15 @@ def _normalize_period(period: Period) -> tuple[str, str]:
 
 
 class RemoteExistenzStore:
-    """Client for fetching data from the remote aare.guru InfluxDB database."""
+    """Client for fetching data from the remote aare.guru InfluxDB database. Implements DataSource."""
 
-    def __init__(self, timeout: int = 60_000, debug: bool = False):
+    def __init__(
+        self,
+        timeout: int = 60_000,
+        debug: bool = False,
+        ingestion_delays: IngestionDelays = DEFAULT_INGESTION_DELAYS,
+    ):
+        self._ingestion_delays: IngestionDelays = ingestion_delays
         self.client: InfluxDBClient = InfluxDBClient(
             url="https://influx.konzept.space/",
             # this is a public readonly token, so while not best practice, there's no danger in hard-coding it here :)
@@ -130,13 +142,17 @@ postProc = (tables=<-) =>
         self,
         period: Period,
         fields: list[FieldRequest],
+        as_of: datetime | None = None,
     ):
         query = self._base_query(period)
         for field in fields:
+            # must be filtered before aggregating, otherwise a bucket could contain values that weren't known yet
+            known_until = _normalize_date(as_of - get_ingestion_delay(self._ingestion_delays, field)) if as_of else None
             resampler = self._get_resampler(field)
             query += (
                 f"{field.name} = baseData()\n"
                 + f'|> getField(measurement: "{field.measurement}", field: "{field.field}", loc: "{field.location}")\n'
+                + (f"|> filter(fn: (r) => r._time <= {known_until})\n" if known_until else "")
                 + (f"|> {resampler}\n" if resampler else "")
                 + f'|> postProc() |> yield(name: "{field.name}")\n'
             )
@@ -229,10 +245,12 @@ postProc = (tables=<-) =>
         self,
         period: Period,
         fields: str | FieldRequest | Iterable[str | FieldRequest],
+        as_of: datetime | None = None,
         return_empty: bool = False,
     ):
         """
-        Query a list of fields from the influxdb for the specified period.
+        Query a list of fields from the influxdb for the specified period. If as_of is set, only use measurements
+        that were already available at that time, according to the ingestion delays.
 
         Will raise if influx does not return any data. Set return_empty=True to instead get an empty DataFrame with
         possibly wrong columns (schema mismatch between success and failure).
@@ -243,7 +261,7 @@ postProc = (tables=<-) =>
         # TODO allow filtering for months
         assert isinstance(fields, Iterable), "fields should be iterable now"
         requests = [field if isinstance(field, FieldRequest) else FieldRequest.from_str(field) for field in fields]
-        query = self._build_fields_query(period, requests)
+        query = self._build_fields_query(period, requests, as_of)
 
         return self._query(query, keep_loc=False, locations=None, fields=requests, return_empty=return_empty)
 

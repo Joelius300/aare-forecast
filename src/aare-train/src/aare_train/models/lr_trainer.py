@@ -3,8 +3,6 @@ from typing import Literal, override
 
 from aare.constants import RANDOM_SEED
 from aare_train.models.base_trainer import BaseTrainer, ModelType
-from aare_train.fetching.feature_identifiers import FeatureIdentifiers
-from aare_train.params.params_types import Params
 from darts.models import SKLearnModel
 from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge
 
@@ -15,9 +13,6 @@ regularization_model_classes = {"none": LinearRegression, "lasso": Lasso, "ridge
 
 class LRTrainer(BaseTrainer):
     """Trainer for linear regression models with configurable hyperparameters."""
-
-    def __init__(self, params: Params, features: FeatureIdentifiers):
-        super().__init__(params, features)
 
     @override
     def build_model(  # pyright: ignore[reportIncompatibleMethodOverride]
@@ -56,6 +51,7 @@ class LRTrainer(BaseTrainer):
 
         hparams_darts_model = {
             "lags": [-1, *lags_raw],
+            "lags_past_covariates": [-1, *lags_raw] if self.has_past_features else None,
             "lags_future_covariates": [0, -1, *lags_raw],
             "random_state": RANDOM_SEED,
             "output_chunk_length": output_chunk_length,

@@ -257,6 +257,7 @@ version = "0.4.2"
 source = { editable = "src/oraku-forecast" }
 dependencies = [
     { name = "aare" },
+    { name = "aare-influx" },
     { name = "aare-logging" },
     { name = "aare-timescale" },
     { name = "configargparse" },
@@ -283,6 +284,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aare", editable = "src/aare" },
+    { name = "aare-influx", editable = "src/aare-influx" },
     { name = "aare-logging", editable = "src/aare-logging" },
     { name = "aare-timescale", editable = "src/aare-timescale" },
     { name = "aare-train", extras = ["cpu"], marker = "extra == 'cpu'", editable = "src/aare-train" },

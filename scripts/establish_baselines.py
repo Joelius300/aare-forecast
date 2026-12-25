@@ -4,6 +4,7 @@ import sys
 from darts.models import GlobalNaiveSeasonal, GlobalNaiveAggregate
 
 from aare_train.evaluation.pipeline import evaluation_pipeline_uni
+from aare_train.fetching.training_sources import build_training_sources
 from aare_train.params import read_params
 
 logger = logging.getLogger(__name__)
@@ -21,7 +22,7 @@ def main():
     }
 
     use_test = len(sys.argv) >= 2 and sys.argv[1] == "--test"
-    evaluation_pipeline_uni(models, params, use_test)
+    evaluation_pipeline_uni(models, params, build_training_sources(), use_test)
 
 
 if __name__ == "__main__":

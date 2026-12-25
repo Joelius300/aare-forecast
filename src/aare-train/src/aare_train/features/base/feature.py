@@ -3,7 +3,14 @@ import pandas as pd
 from darts import TimeSeries
 
 from aare_train.params import read_params
-from aare_influx.field_request import FieldRequest
+from aare.data_source import FORECAST, MEASURED, Input
+from aare.field_request import FieldRequest
+
+SOURCE_SUFFIXES = {
+    "fc": FORECAST,
+    "meas": MEASURED,
+}
+"""Suffixes to read a feature from another logical source than its default, e.g. tt_bern_fc."""
 
 
 class Feature(ABC):
@@ -22,20 +29,26 @@ class Feature(ABC):
         - tt_bern_cube
     """
 
-    def __init__(self, name: str, required_fields: FieldRequest | list[FieldRequest]):
+    DEFAULT_SOURCE: str = MEASURED
+    """The logical source this feature is read from, unless another one is explicitly requested."""
+
+    def __init__(self, name: str, inputs: Input | list[Input]):
         # name is kept generic since not all features are necessarily bound to a location.
         # however, most features will be [bound to a location] so their names should reflect that,
         # e.g. temp_bern and temp_thun should be different instances but the same class,
         # unless they require different cleanup etc. -> IDEA: use the same class but when looking for
         # cleanup params allow 'temp_bern' to override values of 'temp', then you don't need extra classes
         self._name = name
-        self._required_fields = required_fields if isinstance(required_fields, list) else [required_fields]
+        self._inputs = inputs if isinstance(inputs, list) else [inputs]
         feature_params = read_params()["features"]
 
         self.base_params = feature_params.get(self.base_name(), {})
         """Params specified in the features section of params.yaml under the base_name of this feature (e.g. tt)"""
-        self.params = self.base_params | feature_params.get(name, {})
-        """Params specified in the features section of params.yaml under the actual of this feature (e.g. tt_bern) combined with the base_params."""
+        plain_name = name
+        for suffix in SOURCE_SUFFIXES:
+            plain_name = plain_name.removesuffix(f"_{suffix}")
+        self.params = self.base_params | feature_params.get(plain_name, {}) | feature_params.get(name, {})
+        """Params specified in the features section of params.yaml under the actual of this feature (e.g. tt_bern) combined with the base_params. tt_bern_fc inherits from tt_bern."""
 
     @classmethod
     def base_name(cls) -> str:
@@ -55,9 +68,25 @@ class Feature(ABC):
         return name
 
     @classmethod
-    def loc_name(cls, loc: str | int):
-        """Return the base name together with a location, since this is often how you want to identify."""
-        return cls.base_name() + f"_{loc}"
+    def loc_name(cls, loc: str | int, source: str | None = None):
+        """
+        Return the base name together with a location, since this is often how you want to identify.
+        Includes a suffix for the logical source if it's not the default one.
+        """
+        return cls.base_name() + f"_{loc}" + cls.source_suffix(source)
+
+    @classmethod
+    def source_suffix(cls, source: str | None) -> str:
+        """The suffix (including underscore) for a logical source, empty for the default source."""
+        if source is None or source == cls.DEFAULT_SOURCE:
+            return ""
+
+        return "_" + next(suffix for suffix, name in SOURCE_SUFFIXES.items() if name == source)
+
+    @classmethod
+    def input(cls, field: FieldRequest, source: str | None = None) -> Input:
+        """Create an input from the specified logical source, or the default source of this feature."""
+        return Input(field, source or cls.DEFAULT_SOURCE)
 
     @property
     def name(self) -> str:
@@ -65,9 +94,9 @@ class Feature(ABC):
         return self._name
 
     @property
-    def required_fields(self) -> list[FieldRequest]:
-        """The fields that must be fetched from the datasource to construct the feature."""
-        return self._required_fields
+    def inputs(self) -> list[Input]:
+        """The fields required to construct the feature and which logical source they must be fetched from."""
+        return self._inputs
 
     @abstractmethod
     def cleanup(self, df: pd.DataFrame) -> pd.DataFrame:

@@ -10,7 +10,7 @@ import numpy as np
 from darts.dataprocessing.transformers import Mapper
 
 from aare_train.features.air_temp import AirTemp
-from aare_train.features.base.feature import Feature
+from aare_train.features.base.feature import SOURCE_SUFFIXES, Feature
 from aare_train.features.base.transformed_feature import MapperFuncType, TransformedFeature
 from aare_train.features.flow import Flow
 from aare_train.features.sunshine import Sunshine
@@ -33,6 +33,9 @@ class FeatureRegistry:
     """
     Stateless feature registry to create feature instances by name (including suffixes).
     Use like a dict with [] or call get_many(...).
+
+    By default, weather features consist of measurements for the past and forecasts for the future (tt_bern).
+    To explicitly use only forecasts or measurements, add a suffix after the location (tt_bern_fc, tt_bern_meas_log).
     """
 
     def __init__(self, additional_features: list[type[Feature]] | None = None):
@@ -80,12 +83,17 @@ class FeatureRegistry:
 
         transformers: list[tuple[str, MapperFuncType]] = []
         location: str | None = None
+        source: str | None = None
         base_feature_name: str | None = None
         for split in reversed(splits):
             if split in self._simple_transformers:
                 transformers.append((split, self._simple_transformers[split]))
             elif transformer := self._get_regex_transformer(split):
                 transformers.append((split, transformer))
+            elif split in SOURCE_SUFFIXES:
+                if source:
+                    raise ValueError(f"Duplicate source suffix found in '{specifier}'")
+                source = SOURCE_SUFFIXES[split]
             elif split in self._supported_locations:
                 if location:
                     raise ValueError(
@@ -111,10 +119,14 @@ class FeatureRegistry:
 
         feature_cls = self._feature_lookup[base_feature_name]
         # all classes in this dict can be created with just a location
-        feature_maker = cast(Callable[[str | int], Feature], feature_cls)
-        feature = feature_maker(location)  # if not, it will raise here
+        feature_maker = cast(Callable[..., Feature], feature_cls)
+        feature = feature_maker(location, source) if source else feature_maker(location)  # if not, it will raise here
         for name, transformer in reversed(transformers):
             feature = TransformedFeature(feature, f"_{name}", transformer)
+
+        # otherwise the same feature could be used under multiple names, e.g. if the suffix is already the default
+        if source and feature.name != specifier:
+            raise ValueError(f"Invalid use of a source suffix in '{specifier}', did you mean '{feature.name}'?")
 
         return feature
 

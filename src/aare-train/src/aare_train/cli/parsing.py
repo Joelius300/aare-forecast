@@ -8,11 +8,14 @@ ParamPrimitive: TypeAlias = int | float | bool | str
 ParamValue: TypeAlias = ParamPrimitive | Sequence[ParamPrimitive]
 
 
-def parse_features(targets: Sequence[str], future: Sequence[str] | None) -> FeatureIdentifiers:
+def parse_features(
+    targets: Sequence[str], future: Sequence[str] | None, past: Sequence[str] | None = None
+) -> FeatureIdentifiers:
     """Parse feature lists into FeatureIdentifiers."""
     return {
         "targets": targets,
         "future": future or [],
+        "past": past or [],
     }
 
 

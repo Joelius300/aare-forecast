@@ -65,6 +65,17 @@ LOC_HYDRO_ALIAS: dict[int, str] = {
     cast(int, loc_ids["hydro"]): loc for loc, loc_ids in LOC_ALIAS.items() if loc_ids.get("hydro")
 }
 
+# Forecast locations of Meteotest by aare guru location. Meteotest also has forecasts for AARAU, OLTEN and SOLOTHURN
+# (no mapping yet) and BIELERSEE (middle of the lake; probably colder than Hagneck, but closer than Biel).
+METEOTEST_LOCATIONS: dict[str, str] = {
+    "BERN": "BERN",
+    "THUN": "THUN",
+    "INT": "RINGGENBERG",
+    "BRNZ": "BRIENZ",
+    "BIEL": "BIEL",
+    "BRGG": "BRUGG",
+}
+
 
 def translate_location(loc: str | int, measurement: Literal["hydro", "smn"] | None) -> str:
     """

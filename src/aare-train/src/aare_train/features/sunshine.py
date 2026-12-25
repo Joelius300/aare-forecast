@@ -1,9 +1,11 @@
 from aare_train.features.base.single_field_feature import SingleFieldFeature
-from aare_influx.field_request import FieldRequest
+from aare.data_source import MEASURED_THEN_FORECAST
+from aare.field_request import FieldRequest
 
 
 class Sunshine(SingleFieldFeature):
     NAME = "ss"
+    DEFAULT_SOURCE = MEASURED_THEN_FORECAST
 
-    def __init__(self, loc: str | int):
-        super().__init__(self.loc_name(loc), FieldRequest("smn", "ss", "1h", "sum", loc))
+    def __init__(self, loc: str | int, source: str | None = None):
+        super().__init__(self.loc_name(loc, source), self.input(FieldRequest("smn", "ss", "1h", "sum", loc), source))

@@ -4,8 +4,6 @@ import logging
 from collections.abc import Sequence
 from typing import final, cast, override
 
-from aare.constants import TIME
-from aare.locations import LOC_HYDRO_ALIAS
 from aare.pd_utils import join_many
 from aare.utils import trav
 import httpx
@@ -138,22 +136,3 @@ class BafuFlowSource(ExternalSource):
         y = cast(list[float], y)
 
         return x, y
-
-    @override
-    def prepare(self, raw_data: pd.DataFrame) -> pd.DataFrame:
-        # could assert that there is only one run_ts and that all times are unique
-        df = raw_data.drop(["run_ts", "last_updated"], axis=1)
-
-        # setting index to (time, location) then unstacking [location] is the same as
-        # pivoting with index="time", columns="location" and values = {all other columns}
-        df = cast(pd.DataFrame, df.set_index(["time", "location"]).unstack())
-        # after unstacking (or pivoting, doesn't matter) the columns will be a MultiIndex with
-        # the first level the original name of the col (e.g. 'flow_min') and the second the location (e.g. 2135)
-        # so they have to be combined into a single combined name. But need to make sure that the feature base name does
-        # not contain underscore, since those are used to divide between base feature, location and transformations.
-        # ('flow_min', 2135) will become 'flow-min_bern'
-        df.columns = df.columns.map(lambda x: f"{x[0].replace('_', '-')}_{LOC_HYDRO_ALIAS[x[1]].lower()}")
-        # currently, the index is the time col and named 'time', but it should be an extra col '_time'
-        df = df.reset_index(names=TIME)
-
-        return df

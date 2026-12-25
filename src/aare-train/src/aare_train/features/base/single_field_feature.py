@@ -5,7 +5,8 @@ from darts import TimeSeries
 
 from aare_train.features.base.feature import Feature
 from aare_train.preparation import remove_outliers, interpolate_continuous
-from aare_influx.field_request import FieldRequest
+from aare.data_source import Input
+from aare.field_request import FieldRequest
 from aare_train.darts_utils import to_ts
 
 logger = logging.getLogger(__name__)
@@ -17,13 +18,13 @@ class SingleFieldFeature(Feature):
     Handles cleanup and interpolation according to the params.yaml config for this feature.
     """
 
-    def __init__(self, name: str, field: FieldRequest):
+    def __init__(self, name: str, input: Input):
         # you can argue that this will almost always be bound to a location, so could take and use one here
-        super().__init__(name, field)
+        super().__init__(name, input)
 
     @property
     def field(self) -> FieldRequest:
-        return self.required_fields[0]
+        return self.inputs[0].field
 
     def transform(self, df: pd.DataFrame) -> TimeSeries:
         return to_ts(df, col=self.field.name).with_columns_renamed([self.field.name], [self.name])

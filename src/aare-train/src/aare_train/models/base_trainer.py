@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import Any, Literal, cast, overload
 from collections.abc import Mapping
+from datetime import datetime
 import os
 
 from darts import TimeSeries
@@ -12,6 +13,7 @@ from pytorch_lightning import Callback
 from pytorch_lightning.callbacks import EarlyStopping
 from pytorch_lightning.loggers import MLFlowLogger
 
+from aare.data_source import DataSource
 from aare_train.evaluation.evaluation import evaluate_model
 from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
@@ -28,15 +30,22 @@ ModelType = TorchForecastingModel | SKLearnModel
 class BaseTrainer(ABC):
     """Base class for model trainers that abstracts common training and evaluation logic."""
 
-    def __init__(self, params: Params, features: FeatureIdentifiers):
-        if features.get("past") is not None:
-            raise NotImplementedError("Past covariates are not yet supported")
+    def __init__(
+        self,
+        params: Params,
+        features: FeatureIdentifiers,
+        sources: Mapping[str, DataSource],
+        as_of: datetime | None = None,
+    ):
+        self.has_past_features = bool(features.get("past"))
 
         ds = FeatureSet(
             targets=FEATURES.get_many(features["targets"]),
             future=FEATURES.get_many(features.get("future")),
             past=FEATURES.get_many(features.get("past")),
+            sources=sources,
             split_params=params["split"],
+            as_of=as_of,
         )
 
         self._train = ds.get_train()
@@ -131,12 +140,14 @@ class BaseTrainer(ABC):
         """Fit the model on training data with validation."""
         mlflow.log_params(self.hparams_general)
 
-        train_target, _, train_fc = self._train
-        val_target, _, val_fc = self._val
-        scalers = get_scalers(train_target, train_fc_subs=train_fc)
+        train_target, train_pc, train_fc = self._train
+        val_target, val_pc, val_fc = self._val
+        scalers = get_scalers(train_target, train_pc_subs=train_pc, train_fc_subs=train_fc)
 
         assert (train_fc is not None) == (val_fc is not None), "train has fc but val does not, or vice versa"
         assert model_needs_fc(model) == (train_fc is not None), "future covariates not in line with model support"
+        if train_pc is not None:
+            self._assert_supports_pc(model)
 
         orig_series_n_subs = len(train_target)
         orig_series_len = sum(len(x) for x in train_target)
@@ -148,8 +159,10 @@ class BaseTrainer(ABC):
         # Previously, I believed this only applied to RNNModels because it's handled automatically for non-AR models via the extreme_lags
         # which are in turn just derived from output_chunk_length, etc. but that does not seem to be the case.
         train_target = exclude_short_series(train_target, min_len)
+        train_pc = exclude_short_series(train_pc, min_len)
         train_fc = exclude_short_series(train_fc, min_len)
         val_target = exclude_short_series(val_target, min_len)
+        val_pc = exclude_short_series(val_pc, min_len)
         val_fc = exclude_short_series(val_fc, min_len)
 
         data_stats = get_data_stats(train_target, val_target)
@@ -160,11 +173,14 @@ class BaseTrainer(ABC):
 
         scaler_target = scalers.get("series")
         assert scaler_target is not None, "target scaler is none"
+        scaler_pc = scalers.get("past_covariates")
         scaler_fc = scalers.get("future_covariates")
+        assert (train_pc is None) == (scaler_pc is None)
         assert (train_fc is None) == (scaler_fc is None)
 
         fit_args = dict(
             series=scaler_target.transform(train_target),
+            past_covariates=scaler_pc.transform(train_pc) if scaler_pc and train_pc else None,
             future_covariates=scaler_fc.transform(train_fc) if scaler_fc and train_fc else None,
         )
 
@@ -172,6 +188,7 @@ class BaseTrainer(ABC):
             # torch models do validation during training, sklearn models don't
             fit_args |= dict(
                 val_series=scaler_target.transform(val_target),
+                val_past_covariates=scaler_pc.transform(val_pc) if scaler_pc and val_pc else None,
                 val_future_covariates=scaler_fc.transform(val_fc) if scaler_fc and val_fc else None,
             )
 
@@ -179,12 +196,27 @@ class BaseTrainer(ABC):
 
         metrics = None
         if evaluate:
-            metrics = self._evaluate(model, val_target, val_fc, scalers)
+            metrics = self._evaluate(model, val_target, val_pc, val_fc, scalers)
 
         return scalers, metrics
 
+    def _assert_supports_pc(self, model: ModelType):
+        if not model.supports_past_covariates:
+            raise ValueError(f"{type(model).__name__} does not support past covariates")
+        # past covariates are only known up to now, so the model can't be used auto-regressively to reach the horizon.
+        # must be prevented here because during evaluation, darts would happily use the (then available) future values.
+        if (ocl := model.output_chunk_length or 0) < self.horizon:
+            raise ValueError(
+                f"Past covariates require an output_chunk_length of at least the horizon ({self.horizon}), got {ocl}"
+            )
+
     def _evaluate(
-        self, model: ModelType, val_target: list[TimeSeries], val_fc: list[TimeSeries] | None, scalers: DataTransformers
+        self,
+        model: ModelType,
+        val_target: list[TimeSeries],
+        val_pc: list[TimeSeries] | None,
+        val_fc: list[TimeSeries] | None,
+        scalers: DataTransformers,
     ) -> EvalMetric:
         """Evaluate the model on validation data and optionally log metrics and the sample figure to mlflow."""
         metrics, samples = evaluate_model(
@@ -193,6 +225,7 @@ class BaseTrainer(ABC):
             self.horizon,
             self.stride,
             self.min_lookback_hours,
+            past_cov=val_pc,
             future_cov=val_fc,
             data_transformers=scalers,
             tz=self.tz,

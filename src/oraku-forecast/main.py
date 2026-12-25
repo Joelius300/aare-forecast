@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 # run duration of the service should ignore the time needed to import packages, but we still want to log it
 import_start_ts = datetime.now(UTC)
 
-from collections.abc import Awaitable
 import logging
 from pathlib import Path
 import asyncio
@@ -17,17 +16,22 @@ from darts import TimeSeries
 from darts.dataprocessing import Pipeline
 from darts.dataprocessing.transformers import InvertibleDataTransformer
 from darts.models.forecasting.forecasting_model import GlobalForecastingModel
-from psycopg import sql
 from psycopg_pool import AsyncConnectionPool
 
+from aare.data_source import FORECAST, MEASURED_THEN_FORECAST, DataSource
+from aare.locations import METEOTEST_LOCATIONS
+from aare_influx.remote_existenz_store import RemoteExistenzStore
 from aare_logging.logging import setup_logging
 from aare_timescale.timescale_table import TimescaleTable
 from aare_timescale.postgres import init_db_pool
 from aare_train.compat.types import DataTransformers
 from aare_train.storage.metadata import AareModel
-from aare_train.storage.model import load_model
+from aare_train.fetching.inputs import assert_sources_wired
+from aare_train.storage.model import get_required_sources, load_model
 from aare_train.params import set_params_file
 from oraku_forecast.data.compile_data import get_inference_data, scale_inference_data
+from oraku_forecast.data.forecast_table_source import ForecastTableSource
+from oraku_forecast.data.sources import build_inference_sources
 from oraku_forecast.data.inference_data import InferenceData
 from oraku_forecast.external_sources.external_source import ExternalSource
 from oraku_forecast.external_sources.registry import SourceRegistry, Sources
@@ -37,6 +41,9 @@ from oraku_forecast.args import parse_cli_args, CliArgs
 from oraku_forecast.version import __version__
 
 logger = logging.getLogger(__name__)
+
+FORECAST_SOURCE_NAME = "meteotest"
+"""External source (and its table) that provides the forecasts used as model inputs."""
 
 
 async def main_wrapped():
@@ -69,6 +76,13 @@ async def main_unwrapped(args: CliArgs):
     set_params_file(model_meta["params_path"])
     logger.info(f"Loaded model, scalers and params from '{args.model_path}'")
 
+    # concrete data sources used as model inputs, they are only queried if the model needs them
+    measured = RemoteExistenzStore()
+    forecast_source = ForecastTableSource(args.connection_string, FORECAST_SOURCE_NAME, METEOTEST_LOCATIONS)
+    # fail early if the model needs something we don't provide. older models don't have their sources in the metadata.
+    needed_sources = set(model_meta.get("sources") or get_required_sources(model_meta["features"]))
+    assert_sources_wired(needed_sources, build_inference_sources(measured, forecast_source, now))
+
     async with init_db_pool(args.connection_string) as conn_pool:
         # initialize metadata store on db if not in a simulation. could be extended to log simulation metadata too.
         metadata_table = ForecastMetaTable(conn_pool) if not simulation else None
@@ -83,7 +97,16 @@ async def main_unwrapped(args: CliArgs):
 
             # create forecast and catch errors (should not raise)
             forecast, error, status = await forecast_once(
-                args, conn_pool, model, model_meta, run_ts, scalers, use_cached_external=False
+                args,
+                conn_pool,
+                model,
+                model_meta,
+                run_ts,
+                scalers,
+                measured,
+                forecast_source,
+                needed_sources,
+                simulation,
             )
 
             # persist forecast if successful
@@ -98,17 +121,26 @@ async def main_unwrapped(args: CliArgs):
         else:
             # note on simulation:
             # - as shown in notebooks 23, simulation with the same input data is largely accurate with minor precision loss (<0.000001°C)
-            # - however, since influxdb data is not archived/snapshotted like external data, INPUT DATA CAN DIFFER!
-            #   for "mean" aggregated features, this leads to diffs up to 0.005°C. for "first" aggregated features this is likely worse!
-            #   if necessary, could subtract the known ingestion delay when fetching in simulation mode. for the future, archive influxdb too.
+            # - influxdb data is not archived/snapshotted like external data. what was available at run_ts is approximated
+            #   by subtracting the known ingestion delays (see as_of), so INPUT DATA CAN STILL DIFFER SLIGHTLY, e.g. if a
+            #   measurement was delayed more than usual or corrected later. for the future, archive influxdb too.
             from tqdm import tqdm
 
             assert args.simulate_runts, "simulation without simulated run_ts??"
             forecasts: list[pd.DataFrame] = []
             for run_ts in tqdm(args.simulate_runts, desc="Simulating runs"):
-                # use cached covariates for simulating forecast
+                # only uses already stored forecasts of external sources
                 forecast, error, _ = await forecast_once(
-                    args, conn_pool, model, model_meta, run_ts, scalers, use_cached_external=True
+                    args,
+                    conn_pool,
+                    model,
+                    model_meta,
+                    run_ts,
+                    scalers,
+                    measured,
+                    forecast_source,
+                    needed_sources,
+                    simulation,
                 )
                 if forecast is not None:
                     assert error is None
@@ -135,7 +167,10 @@ async def forecast_once(
     model_meta: AareModel,
     run_ts: datetime,
     scalers: DataTransformers | None,
-    use_cached_external: bool,
+    measured: DataSource,
+    forecast_source: DataSource,
+    needed_sources: set[str],
+    simulation: bool,
 ):
     status = "success"
     error = None
@@ -151,7 +186,10 @@ async def forecast_once(
             conn_pool,
             args.horizon,
             args.num_samples,
-            use_cached_external,
+            measured,
+            forecast_source,
+            needed_sources,
+            simulation,
         )
 
         forecast["run_ts"] = run_ts
@@ -174,39 +212,42 @@ async def make_forecast(
     conn_pool: AsyncConnectionPool,
     horizon: int,
     num_samples: int,
-    use_cached_external: bool,
+    measured: DataSource,
+    forecast_source: DataSource,
+    needed_sources: set[str],
+    simulation: bool,
 ):
-    """Pull external sources, feed them to the model, and return forecast."""
-    # configure and pull external sources
-    sources = SourceRegistry.configure_sources(conn_pool)
-    external_data = await load_external_data(sources, run_ts, use_cached_external)
+    """Pull and store external sources (unless it's a simulation), feed the model inputs to it, and return forecast."""
+    if not simulation:
+        # always fetch and archive every external source, regardless of what the model needs
+        failed = await archive_external_data(SourceRegistry.configure_sources(conn_pool), run_ts)
+        if FORECAST_SOURCE_NAME in failed and needed_sources & {FORECAST, MEASURED_THEN_FORECAST}:
+            # otherwise it would silently fall back to the forecast of an earlier run
+            raise ValueError(f"The model needs forecasts, but '{FORECAST_SOURCE_NAME}' could not be fetched and stored")
 
-    # compile inference data from internal (influx) and external data
-    data = get_inference_data(model_meta["features"], model.extreme_lags, external_data, run_ts)
+    # compile inference data. during live inference, always use the latest data
+    sources = build_inference_sources(measured, forecast_source, run_ts)
+    as_of = run_ts if simulation else None
+    data = get_inference_data(model_meta["features"], model.extreme_lags, sources, run_ts, horizon, as_of)
     data = scale_inference_data(data, scalers)
 
     # actually make forecast with loaded model
     return predict(model, data, scalers.get("series") if scalers else None, horizon, num_samples)
 
 
-async def load_external_data(sources: Sources, run_ts: datetime, use_cached: bool) -> dict[str, pd.DataFrame]:
+async def archive_external_data(sources: Sources, run_ts: datetime) -> set[str]:
     """
-    Pull from all registered external sources, persist their data in the database in the intermediate format, then
-    prepare the outputs so they're aligned with our models (naming and such) and return that.
+    Pull from all registered external sources and persist their data in the database in the intermediate format.
+    Returns the names of all sources that failed.
     """
-    fetch_tasks: list[Awaitable[pd.DataFrame | BaseException]] = []
-
-    for source_name, source in sources.items():
-        if not use_cached:
-            fetch_tasks.append(_fetch_and_cache_external(source_name, **source, run_ts=run_ts))
-        else:
-            fetch_tasks.append(_fetch_external_from_cache(source["table"], run_ts))
-
     # fetching external sources and persisting them can all be done concurrently, await all together
-    results = await asyncio.gather(*fetch_tasks, return_exceptions=True)
+    results = await asyncio.gather(
+        *(_fetch_and_store_external(source_name, **source, run_ts=run_ts) for source_name, source in sources.items()),
+        return_exceptions=True,
+    )
 
-    external_data: dict[str, pd.DataFrame] = {}
-    for (source_name, source), result in zip(sources.items(), results):
+    failed: set[str] = set()
+    for source_name, result in zip(sources, results):
         if isinstance(result, BaseException):
             if isinstance(result, BaseExceptionGroup):  # TaskGroup wraps error(s) in exception group
                 error = f"{result}: {' | '.join(str(e) for e in result.exceptions)}"
@@ -214,19 +255,13 @@ async def load_external_data(sources: Sources, run_ts: datetime, use_cached: boo
                 error = str(result)
 
             logger.error(f"Could not fetch and store '{source_name}': {error}", exc_info=result)
-            continue
+            failed.add(source_name)
 
-        assert isinstance(result, pd.DataFrame), "result is neither a dataframe nor an exception"
-
-        # prepare external data before returning it
-        prepared = source["source"].prepare(result)
-        external_data[source_name] = prepared
-
-    return external_data
+    return failed
 
 
-async def _fetch_and_cache_external(name: str, source: ExternalSource, table: TimescaleTable, run_ts: datetime):
-    """Fetch data, cache it in the db, then transform and return it ready for the model."""
+async def _fetch_and_store_external(name: str, source: ExternalSource, table: TimescaleTable, run_ts: datetime):
+    """Fetch data and store it in the db."""
     async with asyncio.TaskGroup() as tg:  # similar to asyncio.gather, just nicer syntax for this use-case
         fetch_task = tg.create_task(source.fetch())  # fetch from external source
         tg.create_task(table.ensure_table_exists())  # create table if needed (without waiting for fetch task)
@@ -248,17 +283,6 @@ async def _fetch_and_cache_external(name: str, source: ExternalSource, table: Ti
 
     await table.insert(df)
     logger.debug(f"Inserted {len(df)} rows into {table.table_name}")
-
-    return df
-
-
-async def _fetch_external_from_cache(table: TimescaleTable, run_ts: datetime):
-    # currently has a 1 sec tolerance on the run_ts. sweet spot between convenience (not specifying milliseconds)
-    # and accuracy (runs are never started this close to each other so collision shouldn't happen).
-    return await table.select(
-        # postgres does not allow abs() on type INTERVAL so use between
-        where=sql.SQL("""("run_ts" - {}) BETWEEN interval '-1 second' AND interval '1 second'""").format(run_ts)
-    )
 
 
 def predict(

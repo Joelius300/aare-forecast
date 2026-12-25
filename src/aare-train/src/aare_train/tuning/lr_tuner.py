@@ -1,6 +1,7 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing_extensions import override
 
+from aare.data_source import DataSource
 from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
 from aare_train.params.params_types import Params
@@ -40,14 +41,15 @@ class LRTuner(BaseTuner):
         model_name: str,
         params: Params,
         features: FeatureIdentifiers,
+        sources: Mapping[str, DataSource],
         enabled_regularizations: Sequence[RegularizationType] | RegularizationType = "none",
     ):
-        super().__init__(model_name, params, features)
+        super().__init__(model_name, params, features, sources)
         self.enabled_regularizations = enabled_regularizations
 
     @override
     def create_trainer(self):
-        return LRTrainer(self.params, self.features)
+        return LRTrainer(self.params, self.features, self.sources)
 
     @override
     def get_model(self, trial: Trial) -> ModelType:

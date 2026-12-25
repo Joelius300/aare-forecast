@@ -1,5 +1,8 @@
+from collections.abc import Mapping
+
 from typing_extensions import override
 
+from aare.data_source import DataSource
 from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
 from aare_train.params.params_types import Params
@@ -10,15 +13,21 @@ from optuna import Trial
 
 class GRUTuner(BaseTuner):
     def __init__(
-        self, model_name: str, params: Params, features: FeatureIdentifiers, batch_size: int, max_n_epochs: int
+        self,
+        model_name: str,
+        params: Params,
+        features: FeatureIdentifiers,
+        sources: Mapping[str, DataSource],
+        batch_size: int,
+        max_n_epochs: int,
     ):
-        super().__init__(model_name, params, features)
+        super().__init__(model_name, params, features, sources)
         self.batch_size = batch_size
         self.max_n_epochs = max_n_epochs
 
     @override
     def create_trainer(self):
-        return GRUTrainer(self.params, self.features)
+        return GRUTrainer(self.params, self.features, self.sources)
 
     @override
     def get_model(self, trial: Trial) -> ModelType:

@@ -2,8 +2,6 @@ from typing_extensions import override, Any
 
 from aare.constants import RANDOM_SEED
 from aare_train.models.base_trainer import BaseTrainer, ModelType
-from aare_train.fetching.feature_identifiers import FeatureIdentifiers
-from aare_train.params.params_types import Params
 from darts.models import RNNModel
 import torch
 import torch.nn as nn
@@ -13,9 +11,6 @@ import torchmetrics
 
 class GRUTrainer(BaseTrainer):
     """Trainer for GRU models with configurable hyperparameters."""
-
-    def __init__(self, params: Params, features: FeatureIdentifiers):
-        super().__init__(params, features)
 
     # could use TypedDict and Unpack but I don't think there's any benefit here
     @override

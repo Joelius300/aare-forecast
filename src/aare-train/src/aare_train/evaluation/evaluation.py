@@ -42,6 +42,7 @@ def evaluate_model(
     metric: MetricType = "MAE",
     parallel: bool | int | Literal["auto"] = False,
     verbose: bool = False,
+    past_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     future_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     num_samples: int = 128,
     data_transformers: DataTransformers | None = None,
@@ -65,6 +66,7 @@ def evaluate_model(
     metric: MetricType = "MAE",
     parallel: bool | int | Literal["auto"] = False,
     verbose: bool = False,
+    past_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     future_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     num_samples: int = 128,
     data_transformers: DataTransformers | None = None,
@@ -88,6 +90,7 @@ def evaluate_model(
     metric: MetricType = "MAE",
     parallel: bool | int | Literal["auto"] = False,
     verbose: bool = False,
+    past_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     future_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     num_samples: int = 128,
     data_transformers: DataTransformers | None = None,
@@ -118,8 +121,8 @@ def evaluate_model(
     Optionally get the raw err and dpd metrics.
     """
     if isinstance(val, TimeSeries):
-        if future_cov is not None:
-            logger.warning("Passed future_cov but not val_subs, so splits will most likely be incompatible!")
+        if past_cov is not None or future_cov is not None:
+            logger.warning("Passed covariates but not val_subs, so splits will most likely be incompatible!")
 
         val_subs = extract_subseries(val, mode="any")
     else:
@@ -143,6 +146,7 @@ def evaluate_model(
         metric=metric,
         parallel=parallel,
         verbose=verbose,
+        past_cov=past_cov,
         future_cov=future_cov,
         num_samples=num_samples,
         data_transformers=data_transformers,
@@ -175,6 +179,7 @@ def _evaluate_model(
     metric: MetricType,
     parallel: bool | int | Literal["auto"],
     verbose: bool,
+    past_cov: TimeSeries | Sequence[TimeSeries] | None,
     future_cov: TimeSeries | Sequence[TimeSeries] | None,
     num_samples: int,
     data_transformers: DataTransformers | None,
@@ -184,7 +189,17 @@ def _evaluate_model(
     month_filter: tuple[int, int] | None,
 ):
     hf = historical_forecasts(
-        model, val, horizon, stride, parallel, verbose, future_cov, num_samples, data_transformers, random_state
+        model,
+        val,
+        horizon,
+        stride,
+        parallel,
+        verbose,
+        past_cov,
+        future_cov,
+        num_samples,
+        data_transformers,
+        random_state,
     )
     hf = [fc for fc_l in hf for fc in fc_l]
 

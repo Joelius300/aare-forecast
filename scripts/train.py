@@ -3,11 +3,13 @@ from pathlib import Path
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 import logging
 
 from aare.constants import RANDOM_SEED
 from aare_train.cli.parsing import parse_features, parse_hyperparameters
 from aare_train.models.registry import MODEL_TYPES, MODEL_TRAINERS
+from aare_train.fetching.training_sources import build_training_sources
 from aare_train.params import read_params
 import matplotlib.pyplot as plt
 import mlflow
@@ -24,12 +26,15 @@ class TrainArgs:
     model_type: str
     targets: Sequence[str]
     future: Sequence[str]
+    past: Sequence[str]
     hparams: Sequence[str]
     evaluate: bool
     name: str | None
     version: str
     override: bool
     mlflow: bool
+    forecast_archive: str | None
+    as_of: datetime | None
 
 
 def parse_args():
@@ -49,6 +54,10 @@ def parse_args():
       # Train TSMixer without evaluation
       uv run scripts/train.py tsmixer --targets temp_bern --future tt_bern \\
         --hparams hidden_size=128 --no-evaluate
+
+      # Train TSMixer on past measurements and archived forecasts instead of assuming perfect forecasts
+      uv run scripts/train.py tsmixer --targets temp_bern --past tt_bern_meas --future tt_bern_fc \\
+        --forecast-archive data/meteotest.parquet --hparams output_chunk_length=96
             """,
     )
 
@@ -67,6 +76,11 @@ def parse_args():
         "--future",
         nargs="+",
         help="Future covariate features (e.g., tt_bern ss_bern)",
+    )
+    parser.add_argument(
+        "--past",
+        nargs="+",
+        help="Past covariate features (e.g., tt_bern_meas)",
     )
     parser.add_argument(
         "--hparams",
@@ -104,6 +118,17 @@ def parse_args():
         action="store_false",
         help="Log mlflow to a temporary file and discard after",
     )
+    parser.add_argument(
+        "--forecast-archive",
+        default=None,
+        help="Parquet file with archived Meteotest forecasts, needed for pure forecast features (e.g. tt_bern_fc)",
+    )
+    parser.add_argument(
+        "--as-of",
+        default=None,
+        type=datetime.fromisoformat,
+        help="Only use data that was available at this time. Interpreted as local time if no timezone is specified.",
+    )
 
     args = parser.parse_args()
 
@@ -111,19 +136,22 @@ def parse_args():
         args.model_type,
         args.targets,
         args.future,
+        args.past,
         args.hparams,
         args.evaluate,
         args.name,
         args.version,
         args.override,
         args.mlflow,
+        args.forecast_archive,
+        args.as_of.astimezone() if args.as_of else None,
     )
 
 
 def main():
     args = parse_args()
     # parse features and hyperparameters
-    features = parse_features(args.targets, args.future)
+    features = parse_features(args.targets, args.future, args.past)
     hparams = parse_hyperparameters(args.hparams)
     params = read_params()
 
@@ -153,7 +181,7 @@ def main():
     with mlflow.start_run(log_system_metrics=True) as run:
         mlflow.log_dict(read_params(ensure_dvc=True), "params.yaml")  # pyright: ignore[reportArgumentType]
 
-        trainer = trainer_cls(params, features)
+        trainer = trainer_cls(params, features, build_training_sources(args.forecast_archive), args.as_of)
         mlflow.log_params(trainer.hparams_general)
 
         model = trainer.build_model(**hparams)

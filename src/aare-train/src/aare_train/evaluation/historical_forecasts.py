@@ -19,6 +19,7 @@ def historical_forecasts(
     stride: int,
     parallel: bool | int | Literal["auto"] = False,
     verbose=False,
+    past_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     future_cov: TimeSeries | Sequence[TimeSeries] | None = None,
     num_samples=128,
     data_transformers: Optional[DataTransformers] = None,
@@ -46,7 +47,17 @@ def historical_forecasts(
 
     # simulate historical forecasts (without retraining!)
     return _historical_forecasts_parallel(
-        model, val, stride, horizon, parallel, verbose, future_cov, num_samples, data_transformers, random_state
+        model,
+        val,
+        stride,
+        horizon,
+        parallel,
+        verbose,
+        past_cov,
+        future_cov,
+        num_samples,
+        data_transformers,
+        random_state,
     )
 
 
@@ -57,18 +68,15 @@ def _historical_forecasts_parallel(
     horizon: int,
     parallel: bool | int,
     verbose: bool,
+    past_cov: TimeSeries | Sequence[TimeSeries] | None,
     future_cov: TimeSeries | Sequence[TimeSeries] | None,
     num_samples: int,
     data_transformers: Optional[DataTransformers],
     random_state: Optional[int],
 ) -> list[list[TimeSeries]]:
-    if (
-        future_cov is not None
-        and not isinstance(future_cov, TimeSeries)
-        and isinstance(future_cov, Sequence)
-        and len(future_cov) != len(val)
-    ):
-        raise ValueError("When passing future_cov as a list, it must have the same number of entries as val")
+    for name, cov in (("past_cov", past_cov), ("future_cov", future_cov)):
+        if cov is not None and not isinstance(cov, TimeSeries) and len(cov) != len(val):
+            raise ValueError(f"When passing {name} as a list, it must have the same number of entries as val")
 
     actual_num_samples = num_samples if model.supports_probabilistic_prediction else 1
 
@@ -79,6 +87,7 @@ def _historical_forecasts_parallel(
             # produces multiple forecasts (TimeSeries) with the specified stride FOR EACH SUBSERIES
             model.historical_forecasts(
                 val,  # passing multiple ts so we get multiple sets of forecasts back
+                past_covariates=past_cov,
                 # future_covariates can handle slices like val but also just a big chunk with the relevant data
                 future_covariates=future_cov,
                 stride=stride,
@@ -98,13 +107,11 @@ def _historical_forecasts_parallel(
     prioritized = sorted(val_idx, key=lambda i_ts: len(i_ts[1]), reverse=True)
 
     # prepare covariates for both split and unified series
-    if future_cov is None or isinstance(future_cov, TimeSeries):
-        future_covs = [future_cov] * len(prioritized)
-    else:
-        assert isinstance(future_cov, Sequence), "future_cov is not a sequence?!"
-        future_covs = []
-        for i, _ in prioritized:
-            future_covs.append(future_cov[i])
+    def _prioritize_cov(cov: TimeSeries | Sequence[TimeSeries] | None) -> list[TimeSeries | None]:
+        if cov is None or isinstance(cov, TimeSeries):
+            return [cov] * len(prioritized)
+
+        return [cov[i] for i, _ in prioritized]
 
     logger.debug(f"Creating historical forecasts for [{', '.join((str(len(i_ts[1])) for i_ts in prioritized))}]")
 
@@ -116,7 +123,8 @@ def _historical_forecasts_parallel(
             [stride] * len(prioritized),
             [horizon] * len(prioritized),
             [actual_num_samples] * len(prioritized),
-            future_covs,
+            _prioritize_cov(past_cov),
+            _prioritize_cov(future_cov),
             [data_transformers] * len(prioritized),
             [random_state] * len(prioritized),
         )
@@ -132,14 +140,17 @@ def _parallel_forecast_step(
     stride: int,
     horizon: int,
     num_samples: int,
+    past_cov: TimeSeries | None,
     future_cov: TimeSeries | None,
     data_transformers: Optional[DataTransformers],
     random_state: Optional[int],
 ):
+    assert past_cov is None or isinstance(past_cov, TimeSeries), "Invalid type of past_cov"
     assert future_cov is None or isinstance(future_cov, TimeSeries), "Invalid type of future_cov"
     i, ts = i_ts
     forecasts = model.historical_forecasts(
         ts,  # passing now a single ts -> get a single set of forecasts
+        past_covariates=past_cov,  # must now be a single series
         future_covariates=future_cov,  # must now be a single series
         stride=stride,
         forecast_horizon=horizon,

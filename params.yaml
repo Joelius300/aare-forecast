@@ -66,3 +66,6 @@ validation:
   min_lookback_hours: 24
 timesfm:
   version: 200m  # although 500m results in lower STD, the overall MAE is higher than 200m
+chronos2:
+  hub_model_name: amazon/chronos-2
+  input_chunk_length: 512  # same context as timesfm 200m, so both are evaluated on the same forecasts. max 8192

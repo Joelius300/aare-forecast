@@ -39,6 +39,11 @@ class TimesfmParams(TypedDict):
     version: Literal["200m", "500m"]
 
 
+class Chronos2Params(TypedDict):
+    hub_model_name: str
+    input_chunk_length: int
+
+
 class FeatureParams(TypedDict):
     outliers: NotRequired[OutliersParams]
     interpolate: NotRequired[InterpolateParams]
@@ -54,3 +59,4 @@ class Params(TypedDict):
     split: SplitParams
     validation: ValidationParams
     timesfm: TimesfmParams
+    chronos2: Chronos2Params

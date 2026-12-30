@@ -3,12 +3,14 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 
-from aare_train.evaluation.evaluation import evaluate_model, store_results
+from aare_train.evaluation.evaluation import evaluate_model, filter_months, store_results
+from aare_train.evaluation.probabilistic import get_prob_metrics, get_quantile_columns
 from aare_train.features.registry import FEATURES
 from aare_train.fetching.feature_set import FeatureSet
 from aare_train.fetching.training_sources import build_training_sources
 from aare_train.params import read_params
 from aare_train.storage.model import load_model
+from aare_train.wrappers.chronos2 import supports_missing_values
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +159,7 @@ def main():
         sources=build_training_sources(args.forecast_archive),
         as_of=args.as_of,
         split_params=params["split"],  # todo remove, see below
+        keep_gaps=supports_missing_values(model),
     )
 
     # todo: always use from/to, potentially populated from the split_params, but always use get()
@@ -183,6 +186,9 @@ def main():
     test_data_disclaimer = " (ON TEST DATA)" if args.use_test else ""
     print(f"Evaluation of {name_full}{test_data_disclaimer}:")
     print(metrics)  # could also use fancy tools to make a table etc. but eh
+    if get_quantile_columns(raw_metrics):
+        prob_metrics = get_prob_metrics(filter_months(raw_metrics, args.season))
+        print(" / ".join(f"{name}: {value:.3f}" for name, value in prob_metrics.items()))
 
     if not args.store:
         return

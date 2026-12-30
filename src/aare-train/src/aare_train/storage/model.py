@@ -6,6 +6,7 @@ from typing import Any, cast, overload
 
 import yaml
 from darts.models.forecasting.forecasting_model import GlobalForecastingModel
+from darts.models.forecasting.torch_forecasting_model import TorchForecastingModel
 
 from aare_train.compat.types import DataTransformers
 from aare_train.features.registry import FEATURES
@@ -32,8 +33,8 @@ def _make_model_base_path_relative(name: str, version: str | None):
 
 
 def _clean_model_params(params: dict[str, Any]):
-    # for now only the 'model' entry is problematic. could also check for trivial types instead.
-    return {key: value for key, value in params.items() if key != "model"}
+    # not serializable (e.g. sklearn model, mlflow logger) or only relevant during training.
+    return {key: value for key, value in params.items() if key not in ("model", "pl_trainer_kwargs", "work_dir")}
 
 
 def get_current_commit() -> str | None:
@@ -125,7 +126,8 @@ def save_model(
     with open(model_folder / params_path_rel, "wt") as params_file:
         yaml.dump(params, params_file)
     # save model as pickle (via darts) -> might save multiple files
-    model.save(model_folder / model_path_rel, clean=True)
+    # torch models only accept paths as strings
+    model.save(str(model_folder / model_path_rel), clean=True)
     # save scalers as pickle
     with open(model_folder / scalers_path_rel, "wb") as file:
         pickle.dump(scalers, file)
@@ -182,7 +184,11 @@ def load_model_from_meta(
     scalers_path = Path(meta["scalers_path"])
     assert scalers_path.is_absolute()
 
-    model = cast(GlobalForecastingModel, model_cls.load(model_path))
+    # the trainer kwargs aren't stored with the model, and by default every forecast would write to ./lightning_logs
+    load_kwargs: dict[str, Any] = (
+        {"pl_trainer_kwargs": {"logger": False}} if issubclass(model_cls, TorchForecastingModel) else {}
+    )
+    model = cast(GlobalForecastingModel, model_cls.load(str(model_path), **load_kwargs))
 
     with open(scalers_path, "rb") as file:
         scalers = pickle.load(file)

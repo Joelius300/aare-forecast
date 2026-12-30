@@ -53,7 +53,7 @@ class Wind(Feature):
 
     @override
     def transform(self, df: DataFrame) -> TimeSeries:
-        dir = df[self.dir_field.name]
+        dir = np.deg2rad(df[self.dir_field.name])
         mag = df[self.mag_field.name]
 
         y_name = f"wind_y_{self.loc}{self._source_suffix}"

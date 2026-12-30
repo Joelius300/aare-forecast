@@ -8,7 +8,7 @@ from darts import TimeSeries
 from darts.utils.ts_utils import retain_period_common_to_all
 
 from aare.data_source import DataSource
-from aare_train.darts_utils import split_on_gaps
+from aare_train.darts_utils import align_to, split_on_gaps
 from aare_train.features.base.feature import Feature
 from aare_train.fetching.inputs import feature_frame, fetch_inputs
 from aare_train.params import SplitParams
@@ -30,11 +30,14 @@ class FeatureSet:
         sources: Mapping[str, DataSource],
         split_params: SplitParams | None = None,
         as_of: datetime | None = None,
+        keep_gaps: bool = False,
     ):
         """
         :param sources: Concrete data source per logical source name, see aare.data_source.
         :param as_of: Only use data that was known at this time. This merely trims the end of the data to mirror the
           delays during inference. Uses the latest available data if not specified.
+        :param keep_gaps: Return a single series including the missing values (NaN) instead of splitting it into
+          subseries without any. Only for models that can deal with missing values.
         """
         if not targets:
             raise ValueError("Must provide targets")
@@ -47,6 +50,7 @@ class FeatureSet:
 
         self._sources = sources
         self._as_of = as_of
+        self._keep_gaps = keep_gaps
         self._targets: list[Feature] = targets if isinstance(targets, list) else [targets]
         self._past = past
         self._future = future
@@ -79,13 +83,17 @@ class FeatureSet:
         # components is a list of TimeSeries with unique components but (approximately) the same time periods
         components = targets + (pc or []) + (fc or [])
         # align times globally (only start and end, gaps are ignored)
-        components = retain_period_common_to_all(components)
+        if self._keep_gaps:
+            # keep the full target even if some covariates are only available for a part of it (e.g. flow)
+            components = [align_to(c, targets[0]) for c in components]
+        else:
+            components = retain_period_common_to_all(components)
 
         # make a single TimeSeries with all components of all features
         wide = darts.concatenate(components, axis="component")
 
         # split into a list of TimeSeries (subseries) with all the same components but sliced to be non-overlapping periods without NaNs
-        subs = split_on_gaps(wide)
+        subs = [wide] if self._keep_gaps else split_on_gaps(wide)
 
         # make sure all splits contain at least min_len data points
         # also fixes the very weird case where splitting on gaps results in 0-length subseries ?!
@@ -97,7 +105,8 @@ class FeatureSet:
         pc = [part[pc_comp] for part in subs] if pc_comp else None
         fc = [part[fc_comp] for part in subs] if fc_comp else None
 
-        # now targets, pc and fc all have the same number of subseries, all aligned (same time period), and no nans.
+        # now targets, pc and fc all have the same number of subseries, all aligned (same time period), and no nans
+        # (unless keep_gaps is set).
         return targets, pc, fc
 
     def get(self, start: str, end: str | None, min_len: int = 1):

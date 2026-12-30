@@ -87,9 +87,6 @@ override-dependencies = [
     "xgboost; sys_platform == 'never'",
     "statsforecast; sys_platform == 'never'",
     "pyod; sys_platform == 'never'",
-    # these are large dependencies of packages that we (probably) cannot remove fully (e.g. matplotlib)
-    # but don't break anything if removed
-    "aiohttp; sys_platform == 'never'",
     # darts caps these on Intel macs (no more wheels), which would hold back numpy on all platforms
     "numba>=0.63",
     "llvmlite>=0.46",

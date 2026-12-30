@@ -171,6 +171,7 @@ data/backups
 gh-pages
 reports/model-eval-wasm-notebook
 */__marimo__/session
+*/__marimo__/cache
 mlruns
 mlartifacts
 tensorboard

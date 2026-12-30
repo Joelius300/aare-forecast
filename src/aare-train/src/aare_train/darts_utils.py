@@ -64,7 +64,7 @@ def to_ts(df: pd.DataFrame | pd.Series, col: str | list[str] | None = None, freq
 
 
 def get_context_len(model: ForecastingModel) -> int:
-    """Get the context length of a forecasting model"""
+    """Get the context length of a forecasting model (the maximum if it supports variable lengths)"""
     # written before I realized that extreme_lags[0] should equal the context length, but now incorporated
     extreme_lags = model.extreme_lags
     abs_min_target_lag = abs(extreme_lags[0]) if extreme_lags[0] is not None else None
@@ -80,7 +80,9 @@ def get_context_len(model: ForecastingModel) -> int:
 
     assert isinstance(context_len, int), "context_len is not int"
 
-    assert abs_min_target_lag is None or context_len == abs_min_target_lag, (
+    # torch models with a variable context length only require (and indicate) the minimum
+    min_context_len = getattr(model, "min_input_chunk_length", context_len)
+    assert abs_min_target_lag is None or min_context_len == abs_min_target_lag, (
         "Context Length must be indicated by extreme_lags[0]"
     )
 
@@ -182,6 +184,15 @@ def assert_no_past_cov_leak(model: ForecastingModel, horizon: int):
     """
     if (ocl := model.output_chunk_length or 0) < horizon:
         raise ValueError(f"Past covariates require output_chunk_length >= horizon ({horizon}), got {ocl}")
+
+
+def align_to(series: TimeSeries, reference: TimeSeries) -> TimeSeries:
+    """Align a series to the time index of a reference by cutting what's outside and filling what's missing with NaN."""
+    if series.time_index.equals(reference.time_index):
+        return series
+
+    df = series.to_dataframe().reindex(reference.time_index)
+    return TimeSeries.from_dataframe(df, freq=reference.freq_str)
 
 
 def split_on_gaps(series: TimeSeries) -> list[TimeSeries]:

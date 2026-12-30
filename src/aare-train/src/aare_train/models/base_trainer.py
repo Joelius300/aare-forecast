@@ -2,7 +2,7 @@ import os
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any, Literal, cast, overload
+from typing import Any, ClassVar, Literal, cast, overload
 
 import mlflow
 from darts import TimeSeries
@@ -23,7 +23,8 @@ from aare_train.darts_utils import (
     model_needs_fc,
 )
 from aare_train.evaluation.eval_metric import EvalMetric
-from aare_train.evaluation.evaluation import evaluate_model
+from aare_train.evaluation.evaluation import evaluate_model, filter_months
+from aare_train.evaluation.probabilistic import get_prob_metrics, get_quantile_columns
 from aare_train.features.registry import FEATURES
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
 from aare_train.fetching.feature_set import FeatureSet
@@ -35,6 +36,11 @@ ModelType = TorchForecastingModel | SKLearnModel
 
 class BaseTrainer(ABC):
     """Base class for model trainers that abstracts common training and evaluation logic."""
+
+    KEEP_GAPS: ClassVar[bool] = False
+    """Whether the model can deal with missing values (NaN). Otherwise the data is split into subseries without any."""
+    OPTIONAL_COVARIATES: ClassVar[bool] = False
+    """Whether the model supports future covariates but doesn't need them."""
 
     def __init__(
         self,
@@ -52,6 +58,7 @@ class BaseTrainer(ABC):
             sources=sources,
             split_params=params["split"],
             as_of=as_of,
+            keep_gaps=self.KEEP_GAPS,
         )
 
         self._train = ds.get_train()
@@ -129,6 +136,16 @@ class BaseTrainer(ABC):
         """Log all metrics in a dict with an added prefix"""
         mlflow.log_metrics(self._prefix_dict(metrics, prefix))
 
+    def _get_scalers(
+        self, target: list[TimeSeries], pc: list[TimeSeries] | None, fc: list[TimeSeries] | None
+    ) -> DataTransformers:
+        """Fit the scalers on the training data. Can be empty if the model doesn't need any."""
+        return get_scalers(target, train_pc_subs=pc, train_fc_subs=fc)
+
+    def _get_fit_kwargs(self) -> dict[str, Any]:
+        """Additional arguments for fitting the model."""
+        return {}
+
     @abstractmethod
     def build_model(self, **hparams: Any) -> ModelType:
         """Build and return the model with given hyperparameters."""
@@ -147,10 +164,11 @@ class BaseTrainer(ABC):
 
         train_target, train_pc, train_fc = self._train
         val_target, val_pc, val_fc = self._val
-        scalers = get_scalers(train_target, train_pc_subs=train_pc, train_fc_subs=train_fc)
+        scalers = self._get_scalers(train_target, train_pc, train_fc)
 
         assert (train_fc is not None) == (val_fc is not None), "train has fc but val does not, or vice versa"
-        assert model_needs_fc(model) == (train_fc is not None), "future covariates not in line with model support"
+        if not self.OPTIONAL_COVARIATES:
+            assert model_needs_fc(model) == (train_fc is not None), "future covariates not in line with model support"
         if train_pc is not None:
             if not model.supports_past_covariates:
                 raise ValueError(f"{type(model).__name__} does not support past covariates")
@@ -180,24 +198,29 @@ class BaseTrainer(ABC):
         self.log_params_prefix(data_stats, "data")
 
         scaler_target = scalers.get("series")
-        assert scaler_target is not None, "target scaler is none"
         scaler_pc = scalers.get("past_covariates")
         scaler_fc = scalers.get("future_covariates")
-        assert (train_pc is None) == (scaler_pc is None)
-        assert (train_fc is None) == (scaler_fc is None)
+        if scalers:
+            assert scaler_target is not None, "target scaler is none"
+            assert (train_pc is None) == (scaler_pc is None)
+            assert (train_fc is None) == (scaler_fc is None)
+
+        def _scale(scaler: Any, series: list[TimeSeries] | None):
+            return scaler.transform(series) if scaler and series else series
 
         fit_args = dict(
-            series=scaler_target.transform(train_target),
-            past_covariates=scaler_pc.transform(train_pc) if scaler_pc and train_pc else None,
-            future_covariates=scaler_fc.transform(train_fc) if scaler_fc and train_fc else None,
+            series=_scale(scaler_target, train_target),
+            past_covariates=_scale(scaler_pc, train_pc),
+            future_covariates=_scale(scaler_fc, train_fc),
+            **self._get_fit_kwargs(),
         )
 
         if isinstance(model, TorchForecastingModel):
             # torch models do validation during training, sklearn models don't
             fit_args |= dict(
-                val_series=scaler_target.transform(val_target),
-                val_past_covariates=scaler_pc.transform(val_pc) if scaler_pc and val_pc else None,
-                val_future_covariates=scaler_fc.transform(val_fc) if scaler_fc and val_fc else None,
+                val_series=_scale(scaler_target, val_target),
+                val_past_covariates=_scale(scaler_pc, val_pc),
+                val_future_covariates=_scale(scaler_fc, val_fc),
             )
 
         model.fit(**fit_args)  # pyright: ignore[reportArgumentType, reportUnknownMemberType]
@@ -217,7 +240,7 @@ class BaseTrainer(ABC):
         scalers: DataTransformers,
     ) -> EvalMetric:
         """Evaluate the model on validation data and optionally log metrics and the sample figure to mlflow."""
-        metrics, samples = evaluate_model(
+        metrics, samples, raw_metrics = evaluate_model(
             model,
             val_target,
             self.horizon,
@@ -228,6 +251,7 @@ class BaseTrainer(ABC):
             data_transformers=scalers,
             tz=self.tz,
             month_filter=self.season,
+            get_raw=True,
             # TODO only evaluate on the data that makes sense if season is set (performance optimization)
             # TODO parallelization
             # TODO allow storing artifacts like the raw metrics
@@ -237,7 +261,10 @@ class BaseTrainer(ABC):
         run = mlflow.active_run()
 
         if run is not None:
-            self.log_metrics_prefix(metrics_dict, "eval")
+            self.log_metrics_prefix({k: v for k, v in metrics_dict.items() if v is not None}, "eval")
+            if get_quantile_columns(raw_metrics):
+                in_season = filter_months(raw_metrics, self.season)
+                self.log_metrics_prefix(get_prob_metrics(in_season), "eval")
             sample_fig = samples.plot(str(run.info.run_name))  # pyright: ignore[reportUnknownMemberType]
             mlflow.log_figure(sample_fig, artifact_file="samples.png")
             plt.close(sample_fig)  # otherwise it's kept in memory, well done matplotlib

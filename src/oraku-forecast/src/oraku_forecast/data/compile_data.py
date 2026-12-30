@@ -51,7 +51,7 @@ def get_inference_data(
     # it's NOT the minimum it will look back (it's actually the maximum/furthest it will look back)
     min_target_lag, _, min_past_lag, _, min_future_lag, max_future_lag, _ = model.extreme_lags
     assert min_target_lag is not None and min_target_lag < 0, f"Invalid min_target_lag (for us): {min_target_lag}"
-    # models with a variable context length only indicate the minimum, but they are better with the full context
+    # models with a variable context length only indicate the minimum, but we want to fetch the maximum for best results
     extra_context = get_context_len(model) - abs(min_target_lag)
 
     # reminder: past covariates are known in the same time-span as the target itself. If the model is AR and has an

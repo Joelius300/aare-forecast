@@ -105,7 +105,7 @@ def _(mo):
 
     # same with "--version bern --locations bern" and "--version thun --locations thun"
     uv run scripts/train.py lr --version global --locations bern thun --targets temp --future tt tt_log tt_cube tt_sqrt tt_ma3 --hparams regularization=none lag_max=24 lag_step=6
-    uv run scripts/chronos2_covariates.py --store --location thun --covariates none tt tt-ss
+    uv run scripts/chronos2_zeroshot_covariates.py --store --location thun --covariates none tt tt-ss
     uv run dvc repro establish-baselines
     ```
 

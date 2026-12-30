@@ -47,7 +47,7 @@ stages:
       - data/metrics/TIMESFM.json
       - data/metrics/TIMESFM-thun.json
   chronos2-baseline:
-    cmd: uv run scripts/chronos2_baseline.py
+    cmd: uv run scripts/chronos2_baseline_uni.py
     params:
       - general.forecast_horizon
       - general.locations

@@ -41,7 +41,7 @@ class SourceRegistry:
             "meteotest": {
                 "source": MeteoTestSource(
                     "https://aareguru.existenz.ch/rawdata?service=v2018_mdx",
-                    ["BERN", "THUN", "AARAU", "BRIENZ", "BRUGG", "OLTEN", "RINGGENBERG", "SOLOTHURN", "BIELERSEE"],
+                    ["BERN", "THUN", "AARAU", "BRIENZ", "BRUGG", "BIEL", "OLTEN", "RINGGENBERG", "SOLOTHURN", "BIELERSEE"],
                 ),
                 "table": MeteotestTable(connection_pool),
             },

@@ -20,6 +20,16 @@ features:
       # Could try model based imputation for larger gaps (10-50h)
       linear_gap_bound: 3
       cubic_gap_bound: 25
+  temp_thun:
+    outliers:
+      low_cutoff: 3.5  # comes from the lake, so it never gets as cold as in Bern. lower values are measurement errors
+      high_cutoff: 25
+      # there are many jumps in 2009 - 2014, 2017, 2020 and 2021, but almost none in all other years. so they are
+      # measurement errors (often up to 10 °C) and not real, the same threshold as for Bern works well.
+      diff_threshold: 1.0
+    interpolate:
+      # cubic isn't better here (smaller daily cycle than in Bern) and overshoots by multiple °C next to noisy values
+      linear_gap_bound: 25
   flow:  # flow [m3/s]
     outliers:
       low_cutoff: 30
@@ -28,6 +38,11 @@ features:
     interpolate:
       linear_gap_bound: 3
       cubic_gap_bound: 23
+  flow_thun:
+    outliers:
+      low_cutoff: 15  # below 30 for weeks at a time in dry winters
+      high_cutoff: 99999
+      diff_threshold: 14.5
   tt:  # air temperature [°C]
     interpolate:
       linear_gap_bound: 3

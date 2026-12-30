@@ -21,10 +21,13 @@ def _(mo):
 
     - **Fine-tuned Chronos-2 is clearly better than LR** (-22% MAE), in every single year. Even without any training it's better than LR.
     - **Air temperature and sunshine are enough.** Rain, humidity, wind and flow don't make a significant difference.
+    - **The water temperature upstream (Thun) helps in the first 24 hours**, with the biggest gain 4-6 hours ahead. It makes no difference over the whole 96 hours. A perfect forecast for Thun would more than halve the error, so that's where most of the remaining potential is.
     - **Context**: 2048h is best, but only matters a lot for zero-shot.
     - **Missing values** are masked instead of cut out. The model still works if the latest measurements are missing.
     - **7 days are possible**, but Meteotest forecasts only reach 4-5 days. With 4 days of weather, the MAE is 0.609 (LR with perfect weather for all 7 days: 0.665).
     - **Probabilistic forecasts work**, but the intervals are too narrow after fine-tuning (80% interval: 69% coverage). A single scaling factor fixes that.
+
+    The fine-tuned model in the table is a single training. With other seeds, the MAE is between 0.426 and 0.444 (mean of 3: 0.436), so differences of up to about 0.02 between two trainings don't mean anything.
 
     **The big caveat**: everything here assumes perfect weather forecasts. That's the case for LR too, but it needs to be checked with real ones before this can replace LR. Also, nothing was evaluated on test yet.
     """)
@@ -107,6 +110,13 @@ def _(mo):
     uv run scripts/train.py chronos2 --version ft-7d-weather4d --targets temp_bern --future tt_bern ss_bern --hparams output_chunk_length=168 weather_horizon=96 lr=0.00001
     uv run scripts/eval.py CHRONOS2-ft-lr3e-6
     uv run scripts/eval.py CHRONOS2-ft-7d-weather4d --horizon 168 --suffix 168h
+
+    # with the water temperature upstream, 3 seeds each
+    uv run scripts/train.py chronos2 --version bern --locations bern --targets temp --future tt ss
+    uv run scripts/train.py chronos2 --version bern-upstream --locations bern --targets temp --past temp_upstream --future tt ss
+    uv run scripts/train.py chronos2 --version bern-upstream-s1 --locations bern --targets temp --past temp_upstream --future tt ss --hparams seed=1
+    uv run scripts/train.py chronos2 --version bern-upstreamfc --locations bern --targets temp --future tt ss temp_upstream
+    uv run scripts/eval.py CHRONOS2-bern-upstream
     ```
 
     - **Same forecasts for everyone**: missing values are masked instead of cut out, so all variants forecast at the same times. Comparisons only use forecasts that all of the compared models have.
@@ -376,7 +386,7 @@ def _(mo):
 
     Trained on 2004-02 to 2019-01 like LR, the best checkpoint is selected by validation loss (4 checks per epoch).
 
-    - **Fine-tuning is a big improvement**, even with a single epoch and a tiny learning rate. It overfits within one epoch at 1e-5, 3e-6 is a bit better.
+    - **Fine-tuning is a big improvement**, even with a single epoch and a tiny learning rate. It overfits within one epoch at 1e-5. 3e-6 looks a bit better, but the difference is about as large as the one between seeds.
     - **It's consistent**: better than LR in every year (second table). Resampling whole months, the 95% confidence interval of the difference in median MAE to LR is -0.16 to -0.09 °C.
     - **Context length matters much less after fine-tuning** (512h: 0.449 vs. 2048h: 0.446, same hparams), because the model now knows the Aare and doesn't need to figure it out from the context.
     - **Additional features (rain, humidity, wind, flow) are not significantly better** than just air temperature and sunshine.
@@ -457,6 +467,96 @@ def _(COLORS, by_lead_time, mo, models, px):
     )
     _fig.update_yaxes(rangemode="tozero")
     _fig.for_each_annotation(lambda a: a.update(text=a.text.removeprefix("metric=")))
+    mo.vstack([_fig])
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## Upstream: water temperature in Thun
+
+    The Aare needs a few hours from Thun to Bern, so what's measured in Thun now arrives in Bern later. `temp_upstream` adds the measurements of the next location upstream (`UPSTREAM_LOCATIONS`) as a past covariate. Both variants were trained 3 times with different seeds.
+
+    - **It helps in the first 24 hours**: the MAE of the first 12 hours is 8% lower (-0.025 °C, 95% confidence interval -0.035 to -0.014), with every seed. The biggest gain is 4-6 hours ahead, which fits the travel time.
+    - **It doesn't help beyond that.** After 24 hours, the water arriving in Bern hasn't left the lake yet. Over all 96 hours, there is no difference (0.436 with and without), so it's only worth it if the first hours matter.
+    - **It depends on the sensor in Thun.** From spring 2020 until the end of 2021 it was off by about 1 °C (too warm in summer, too cold in winter). In these two years there is no improvement, in 2019 and 2022 it's 16% in the first 12 hours.
+    - Zero-shot it's the same: better in the first hours, no difference over all 96 (0.510 with 2048h context).
+    - **Most of the remaining error comes from Thun.** As an upper bound, the last variant knows the *future* water temperature in Thun, i.e. a perfect upstream forecast. The MAE drops to 0.196, less than half. That's not possible in practice, but it shows what would improve the forecast for Bern the most: a better forecast of the water leaving Lake Thun, rather than more features for Bern. This is a single training, but the difference is far larger than the one between seeds.
+    """)
+
+
+@app.cell
+def _(common_runs, load_raw):
+    # 3 trainings with different seeds each, to not mistake random differences for an improvement
+    UPSTREAM_VARIANTS = {
+        "Without upstream": ["CHRONOS2-bern-bern", "CHRONOS2-bern-s1-bern", "CHRONOS2-bern-s2-bern"],
+        "With upstream": [
+            "CHRONOS2-bern-upstream-bern",
+            "CHRONOS2-bern-upstream-s1-bern",
+            "CHRONOS2-bern-upstream-s2-bern",
+        ],
+        "With perfect upstream forecast": ["CHRONOS2-bern-upstreamfc-bern"],
+    }
+    upstream_raws = common_runs({name: load_raw(name) for names in UPSTREAM_VARIANTS.values() for name in names})
+    return UPSTREAM_VARIANTS, upstream_raws
+
+
+@app.cell
+def _(UPSTREAM_VARIANTS, get_run_metrics, pd):
+    def mean_over_seeds(variants: dict[str, list[str]], func) -> pd.DataFrame:
+        """Apply a function to the raw metrics of every training and take the mean per variant."""
+        return pd.DataFrame({name: sum(func(run) for run in runs) / len(runs) for name, runs in variants.items()})
+
+    def compare_first_hours(raws: dict[str, pd.DataFrame], hours: int) -> pd.DataFrame:
+        """Mean MAE of the first hours of all forecasts per year."""
+
+        def _per_year(run: str) -> pd.Series:
+            mae = get_run_metrics(raws[run][raws[run]["lead"] <= hours])["MAE"].astype(float)
+            return pd.concat([mae.groupby(mae.index.year.astype(str)).mean(), pd.Series({"all": mae.mean()})])
+
+        return mean_over_seeds(UPSTREAM_VARIANTS, _per_year)
+
+    return compare_first_hours, mean_over_seeds
+
+
+@app.cell(hide_code=True)
+def _(UPSTREAM_VARIANTS, get_prob_metrics, get_run_metrics, mean_over_seeds, mo, pd, upstream_raws):
+    def _metrics(run: str) -> pd.Series:
+        raw = upstream_raws[run]
+        crps = get_prob_metrics(raw)["crps"]
+        return pd.concat(
+            [get_run_metrics(raw)[["MAE", "RMSE", "MADPD"]].median().astype(float), pd.Series({"CRPS": crps})]
+        )
+
+    _table = mean_over_seeds(UPSTREAM_VARIANTS, _metrics).T.round(3)
+    _table.insert(0, "trainings", [len(runs) for runs in UPSTREAM_VARIANTS.values()])
+    mo.ui.table(_table.rename_axis("model").reset_index(), selection=None, label="All 96 hours")
+
+
+@app.cell(hide_code=True)
+def _(compare_first_hours, mo, upstream_raws):
+    _table = compare_first_hours(upstream_raws, 12)
+    _change = _table["With upstream"] / _table["Without upstream"] - 1
+    _table = _table.round(3)
+    _table.insert(2, "Change with upstream", _change.map("{:+.0%}".format))
+    mo.ui.table(_table.rename_axis("year").reset_index(), selection=None, label="Mean MAE of the first 12 hours")
+
+
+@app.cell(hide_code=True)
+def _(COLORS, UPSTREAM_VARIANTS, by_lead_time, mo, px, upstream_raws):
+    _df = by_lead_time(upstream_raws, 3)
+    _df["model"] = _df["model"].map({run: name for name, runs in UPSTREAM_VARIANTS.items() for run in runs})
+    _df = _df.groupby(["model", "lead"], sort=False)["MAE"].mean().reset_index()
+    _fig = px.line(
+        _df,
+        x="lead",
+        y="MAE",
+        color="model",
+        color_discrete_map=COLORS,
+        labels={"lead": "Lead time [h]", "MAE": "Mean absolute error [°C]", "model": "Model"},
+        title="Error by lead time (3h blocks), mean over all trainings",
+    )
+    _fig.update_yaxes(rangemode="tozero")
     mo.vstack([_fig])
 
 
@@ -652,7 +752,7 @@ def _(mo):
     mo.md(r"""
     ## How it fits into the project
 
-    **Recommendation**: fine-tuned with air temperature and sunshine, 2048h context, lr 3e-6. It's a normal trainer (`Chronos2Trainer`), so everything works like for LR: `scripts/train.py chronos2`, MLflow, the stored model and `scripts/eval.py`.
+    **Recommendation**: fine-tuned with air temperature, sunshine and the water temperature upstream, 2048h context, lr 3e-6. Upstream only improves the first day, but those are the hours people care about most, and if Thun is missing it can be masked. It's a normal trainer (`Chronos2Trainer`), so everything works like for LR: `scripts/train.py chronos2`, MLflow, the stored model and `scripts/eval.py`.
 
     **Before it can go to production**
 
@@ -679,6 +779,9 @@ def _():
         "Zero-shot (no weather)": "#6a4ce2",
         "Fine-tuned (perfect weather)": "#00b894",
         "Fine-tuned (4 days of weather)": "#ee7fac",
+        "Without upstream": "#00b894",
+        "With upstream": "#6a4ce2",
+        "With perfect upstream forecast": "#f2a600",
     }
     # light = good (low error)
     SEQUENTIAL = ["#cce3fd", "#6aabf1", "#257de0", "#0f4a96"]

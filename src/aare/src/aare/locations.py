@@ -77,6 +77,22 @@ METEOTEST_LOCATIONS: dict[str, str] = {
 }
 
 
+# Next location upstream whose water arrives within a few hours, by aare guru location. Only add locations here if there is
+# no lake in between: e.g. Interlaken is also upstream of Thun, but the water stays in Lake Thun for months.
+UPSTREAM_LOCATIONS: dict[str, str] = {
+    "BERN": "THUN",
+}
+
+
+def get_upstream(loc: str) -> str | None:
+    """Get the next location upstream as lowercase alias ("bern" -> "thun"), None if there isn't a (useful) one."""
+    if loc.upper() not in LOC_ALIAS:
+        raise ValueError(f"Unknown location '{loc}'")
+
+    upstream = UPSTREAM_LOCATIONS.get(loc.upper())
+    return upstream.lower() if upstream else None
+
+
 def translate_location(loc: str | int, measurement: Literal["hydro", "smn"] | None) -> str:
     """
     Translates a location or alias to the correct location as string.

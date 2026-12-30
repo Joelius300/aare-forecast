@@ -43,7 +43,8 @@ class AareModel(TypedDict):
     model_path: str
     scalers_path: str
     params_path: str
-    features: FeatureIdentifiers
+    features: FeatureIdentifiers  # location-independent (temp instead of temp_bern) if there are locations
+    locations: NotRequired[list[str]]  # locations the model was trained on, missing if the features contain them
     sources: NotRequired[list[str]]  # names of the logical sources the features need, missing for older models
     hparams: dict[str, Any]
     hparams_internal: dict[str, Any]  # darts exposes the params for the underlying model

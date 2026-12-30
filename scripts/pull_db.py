@@ -171,13 +171,12 @@ async def copy_table(
 
     logger.info(f"Pulling {count} rows from '{table}' on source db.")
 
-    # sorting by first and second column -> run_ts & time or run_ts and whatever. just so it's prettier.
+    # no sorting, otherwise server postgres has to work too hard (and write to tmp file when it outgrows ram)
     async with (
         source_db.cursor().copy(
             sql.SQL("""COPY (
             SELECT * FROM {table}
             WHERE run_ts >= {since}
-            ORDER BY 1, 2
         ) TO STDOUT (FORMAT BINARY)
         """).format(**table_since_params),
         ) as source_copy,
@@ -186,7 +185,7 @@ async def copy_table(
         ) as dest_copy,
     ):
         async for chunk in source_copy:
-            # for this to work, the tables must be exactly identical (down to order and type).
+            # for this to work, the table definition must be exactly identical (down to order and type).
             # also the same postgres and timescale version if possible.
             await dest_copy.write(chunk)
 

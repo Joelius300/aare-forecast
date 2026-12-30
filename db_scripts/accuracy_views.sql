@@ -36,15 +36,16 @@ BEGIN
     SELECT
         f.run_ts,
         f.time,
-        abs(a.temperature - f.temp_bern) AS err,
+        abs(a.temperature - f.temp) AS err,
         a.location
-    FROM forecast f
+    FROM forecast_temp f
     INNER JOIN mirror_hydro a
         ON f.time = a.time
-    WHERE a.location = 'BERN'  -- join with forecast on location later
+       AND f.location = a.location
+    WHERE a.location = 'BERN'  -- to support more locations, add location to the primary key of forecast_temp_error
       AND a.temperature IS NOT NULL
       AND f.time >= now() - lookback
-    ON CONFLICT (run_ts, time)  -- will also need to include location later
+    ON CONFLICT (run_ts, time)
     DO UPDATE SET
         err = EXCLUDED.err;
 END;

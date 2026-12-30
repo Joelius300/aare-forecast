@@ -105,7 +105,7 @@ class FeatureRegistry:
             if upstream := get_upstream(location):
                 location = upstream
             else:
-                suffixes.append(MASKED)
+                suffixes.append(MASKED)  # masked is one of the simple transformers that simply blanks out everything
 
         return "_".join([base, location, *suffixes])
 
@@ -140,7 +140,8 @@ class FeatureRegistry:
                 base_feature_name = split
             else:
                 raise ValueError(
-                    f"Could not determine what the part '{split}' is in '{specifier}' (not transformer, location or base feature)"
+                    f"Could not determine what the part '{split}' is in '{specifier}' "
+                    f"(not transformer, source, location or base feature)"
                 )
 
         if not base_feature_name:

@@ -88,7 +88,7 @@ def _(read_params):
     season = params["general"]["season_start"], params["general"]["season_end"]
     stride = params["validation"]["stride"]
 
-    MIN_CONTEXT = 168  # same as in scripts/chronos2_covariates.py and the trainer
+    MIN_CONTEXT = 168  # same as in scripts/chronos2_zeroshot_covariates.py and the trainer
     return MIN_CONTEXT, params, season, stride, tz
 
 
@@ -101,9 +101,9 @@ def _(mo):
 
     ```bash
     # zero-shot
-    uv run scripts/chronos2_covariates.py --store
-    uv run scripts/chronos2_covariates.py --store --horizon 168 --context-lengths 512 2048 --covariates none tt tt-ss tt-ss-flow all
-    uv run scripts/chronos2_covariates.py --store --horizon 168 --weather-horizon 96 --context-lengths 2048 --covariates tt tt-ss
+    uv run scripts/chronos2_zeroshot_covariates.py --store
+    uv run scripts/chronos2_zeroshot_covariates.py --store --horizon 168 --context-lengths 512 2048 --covariates none tt tt-ss tt-ss-flow all
+    uv run scripts/chronos2_zeroshot_covariates.py --store --horizon 168 --weather-horizon 96 --context-lengths 2048 --covariates tt tt-ss
 
     # fine-tuning, see the table below for the hparams
     uv run scripts/train.py chronos2 --version ft-lr3e-6 --targets temp_bern --future tt_bern ss_bern --hparams lr=0.000003

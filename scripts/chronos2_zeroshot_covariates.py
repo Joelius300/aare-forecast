@@ -133,6 +133,7 @@ def main():
     if args.location != general["locations"][0]:
         suffix += f"-{args.location}"  # not for the default location, like for the baselines (see result_name)
     suffix += "-test" if args.use_test else ""
+
     results = []
     for context in args.context_lengths:
         for name in args.covariates:
@@ -148,6 +149,7 @@ def main():
                 batch_size=16 if context > 2048 else 64,
                 pl_trainer_kwargs={"enable_progress_bar": False, "enable_model_summary": False},
             )
+
             metrics, samples, raw_metrics = evaluate_model(
                 model,
                 targets,
@@ -160,6 +162,7 @@ def main():
                 month_filter=season,
                 get_raw=True,
             )
+
             prob_metrics = get_prob_metrics(filter_months(raw_metrics, season))
             print(f"{name} @ {context}h: {metrics} / CRPS: {prob_metrics['crps']:.3f}", flush=True)
             results.append({"covariates": name, "context": context, **metrics.to_dict(), **prob_metrics})
@@ -174,7 +177,9 @@ def main():
         # keep the results of all other combinations. "none" must not be parsed as NaN.
         existing = pd.read_csv(summary_path, keep_default_na=False, na_values=[""])
         summary = pd.concat([existing, df]).drop_duplicates(["covariates", "context"], keep="last")
+
     summary.to_csv(summary_path, index=False)
+
     for metric in ("mae", "rmse", "madpd", "crps", "coverage_80"):
         print(f"\n{metric.upper()}")
         print(df.pivot(index="covariates", columns="context", values=metric).loc[args.covariates].round(3).to_string())

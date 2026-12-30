@@ -23,7 +23,6 @@ Sources = dict[str, SourceTuple]
 class SourceRegistry:
     @staticmethod
     def configure_sources(connection_pool: AsyncConnectionPool) -> Sources:
-        # TODO can/should read from configs? params is a bad fit because that's tied to the model! own yaml file maybe
         return {
             # the flow forecast source is special because we actually publish this via the forecast API as well, so it's
             # not just treated as (potential) input for the aare oraku model, but also directly as separate forecasts.
@@ -41,7 +40,18 @@ class SourceRegistry:
             "meteotest": {
                 "source": MeteoTestSource(
                     "https://aareguru.existenz.ch/rawdata?service=v2018_mdx",
-                    ["BERN", "THUN", "AARAU", "BRIENZ", "BRUGG", "BIEL", "OLTEN", "RINGGENBERG", "SOLOTHURN", "BIELERSEE"],
+                    [
+                        "BERN",
+                        "THUN",
+                        "AARAU",
+                        "BRIENZ",
+                        "BRUGG",
+                        "BIEL",
+                        "OLTEN",
+                        "RINGGENBERG",
+                        "SOLOTHURN",
+                        "BIELERSEE",
+                    ],
                 ),
                 "table": MeteotestTable(connection_pool),
             },

@@ -86,7 +86,7 @@ BEGIN
         INNER JOIN mirror_hydro a
             ON a.time >= d.day_start
            AND a.time < d.day_end
-        WHERE a.location = 'BERN'  -- join with forecast on location later
+        WHERE a.location = 'BERN'
           AND a.temperature IS NOT NULL
           AND a.time >= first_day::timestamp AT TIME ZONE tz  -- redundant, but allows excluding chunks
         GROUP BY d.day, d.day_start, d.day_end, a.location
@@ -112,8 +112,9 @@ BEGIN
     -- latest run that was available at look time
     CROSS JOIN LATERAL (
         SELECT fc.run_ts
-        FROM forecast fc
-        WHERE fc.run_ts <= look.look_ts
+        FROM forecast_temp fc
+        WHERE fc.location = a.location
+          AND fc.run_ts <= look.look_ts
           AND fc.run_ts > look.look_ts - max_run_age
           AND fc.time >= a.day_start
           AND fc.time < a.day_end
@@ -122,12 +123,13 @@ BEGIN
     ) AS r
     -- peak of that day according to that run
     CROSS JOIN LATERAL (
-        SELECT fc.time AS peak_time, fc.temp_bern AS peak_temp
-        FROM forecast fc
-        WHERE fc.run_ts = r.run_ts
+        SELECT fc.time AS peak_time, fc.temp AS peak_temp
+        FROM forecast_temp fc
+        WHERE fc.location = a.location
+          AND fc.run_ts = r.run_ts
           AND fc.time >= a.day_start
           AND fc.time < a.day_end
-        ORDER BY fc.temp_bern DESC, fc.time
+        ORDER BY fc.temp DESC, fc.time
         LIMIT 1
     ) AS f
     WHERE a.peak_time >= look.look_ts

@@ -77,7 +77,10 @@ def _(datetime):
 async def _(copy_to_df_pl, cs, pl, pool, since, tz):
     async with pool.connection() as _conn:
         forecasts = await copy_to_df_pl(
-            _conn, "SELECT * FROM forecast WHERE run_ts >= %(since)s ORDER BY run_ts, time", dict(since=since)
+            _conn,
+            """SELECT run_ts, time, temp AS temp_bern FROM forecast_temp
+            WHERE location = 'BERN' AND run_ts >= %(since)s ORDER BY run_ts, time""",
+            dict(since=since),
         )
         forecasts = (
             forecasts.with_columns(cs.string().str.to_datetime(time_zone=tz))

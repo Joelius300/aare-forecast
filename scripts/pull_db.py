@@ -68,7 +68,10 @@ def parse_args():
         default="host=127.0.0.1 dbname=aare_oraku user=postgres password=password",
     )
     parser.add_argument(
-        "--tables", help="Tables to sync", nargs="+", default=("forecast", "forecast_meta", "meteotest", "bafu_flow")
+        "--tables",
+        help="Tables to sync",
+        nargs="+",
+        default=("forecast_temp", "forecast_meta", "meteotest", "bafu_flow"),
     )
     parser.add_argument(
         "--since",

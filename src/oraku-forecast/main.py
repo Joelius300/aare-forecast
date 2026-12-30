@@ -24,6 +24,7 @@ from aare_logging.logging import setup_logging
 from aare_timescale.postgres import init_db_pool
 from aare_timescale.timescale_table import TimescaleTable
 from aare_train.compat.types import DataTransformers
+from aare_train.features.water_temp import WaterTemp
 from aare_train.fetching.inputs import assert_sources_wired
 from aare_train.params import set_params_file
 from aare_train.storage.metadata import AareModel
@@ -35,7 +36,7 @@ from oraku_forecast.data.inference_data import InferenceData
 from oraku_forecast.data.sources import build_inference_sources
 from oraku_forecast.external_sources.external_source import ExternalSource
 from oraku_forecast.external_sources.registry import SourceRegistry, Sources
-from oraku_forecast.persistence.tables.forecast import ForecastTable
+from oraku_forecast.persistence.tables.forecast import ForecastTable, forecast_to_long
 from oraku_forecast.persistence.tables.forecast_meta import ForecastMetaTable
 from oraku_forecast.version import __version__
 
@@ -112,7 +113,8 @@ async def main_unwrapped(args: CliArgs):
             # persist forecast if successful
             if forecast is not None:
                 assert error is None
-                await persist_forecast_db(forecast, ForecastTable(conn_pool))
+                variable = WaterTemp.base_name()
+                await persist_forecast_db(forecast_to_long(forecast, variable), ForecastTable(conn_pool, variable))
 
             # complete run metadata with finish time and success status
             finished_at = datetime.now(UTC)

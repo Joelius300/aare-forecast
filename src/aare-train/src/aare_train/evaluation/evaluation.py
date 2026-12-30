@@ -2,7 +2,6 @@ import itertools
 import json
 import logging
 import pickle
-import re
 from collections.abc import Sequence
 from datetime import tzinfo
 from typing import Literal, overload
@@ -15,7 +14,13 @@ from pandas import DataFrame
 
 from aare.pd_utils import relocalize_times
 from aare_train.compat.types import DataTransformers
-from aare_train.darts_utils import assert_no_past_cov_leak, get_context_len, split_on_gaps
+from aare_train.darts_utils import (
+    assert_no_past_cov_leak,
+    get_context_len,
+    get_quantile_components,
+    split_on_gaps,
+    to_point_forecast,
+)
 from aare_train.evaluation.eval_forecast import EvalForecast
 from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.evaluation.forecast_samples import ForecastSamples
@@ -243,23 +248,6 @@ def filter_months(hf_df: pd.DataFrame, month_filter: tuple[int, int]) -> pd.Data
     return hf_df[hf_df["run_ts"].isin(runs.index[get_month_mask(runs, month_filter)])]
 
 
-def _get_quantile_components(fc: TimeSeries) -> dict[float, str]:
-    """Get the components of a quantile forecast (e.g. temp_bern_q0.050) by quantile, empty for all other forecasts."""
-    matches = {str(c): re.search(r"_q(\d\.\d+)$", str(c)) for c in fc.components}
-    return {float(m.group(1)): c for c, m in matches.items() if m}
-
-
-def to_point_forecast(fc: TimeSeries) -> TimeSeries:
-    """Reduce a probabilistic forecast (quantiles or samples) to its median. Others are returned as is."""
-    if quantiles := _get_quantile_components(fc):
-        if 0.5 not in quantiles:
-            raise ValueError("Cannot evaluate a quantile forecast without the median (0.5)")
-        median = quantiles[0.5]
-        return fc[median].with_columns_renamed(median, median.rsplit("_q", maxsplit=1)[0])
-
-    return fc.median(axis=2) if fc.is_stochastic else fc
-
-
 def get_median_and_samples(
     hf: list[TimeSeries],
     metric_df: pd.DataFrame,
@@ -316,7 +304,7 @@ def hf_to_table(
     pred = np.concat([to_point_forecast(fc).values() for fc in hf])
 
     hf_df = pd.DataFrame(pred, index=times.ravel(), columns=["pred"])
-    if quantiles := _get_quantile_components(hf[0]):
+    if quantiles := get_quantile_components(hf[0]):
         columns = [quantile_column(q) for q in quantiles]
         hf_df[columns] = np.concat([fc[list(quantiles.values())].values() for fc in hf])
     hf_df = hf_df.reset_index(names="time")

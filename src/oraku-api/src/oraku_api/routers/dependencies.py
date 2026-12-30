@@ -3,8 +3,8 @@ from typing import cast
 from fastapi import Request
 from psycopg_pool import AsyncConnectionPool
 
-from oraku_api.latest_cache import LatestCache
 from oraku_api.oraku_settings import OrakuSettings
+from oraku_api.server_caching import CachesType
 
 
 # unfortunately, fastapi DI cannot handle if the function is already an async context manager,
@@ -32,4 +32,4 @@ def get_caches(request: Request):
     caches = request.state.latest_caches  # pyright: ignore[reportAny]
     assert isinstance(caches, dict), "Could not retrieve caches with correct type from app state."
 
-    return cast(dict[str, LatestCache], caches)
+    return cast(CachesType, caches)

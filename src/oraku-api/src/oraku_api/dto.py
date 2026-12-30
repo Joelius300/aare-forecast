@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
 
@@ -57,3 +58,6 @@ class Config(BaseModel):
 class Health(BaseModel):
     status: str
     age: int
+    """Age of the oldest forecast (maximum of all cities) in seconds, 9999999 if there is none for at least one city."""
+    ages: Mapping[str, int | None]
+    """Age of the latest forecast in seconds by city, null if there is none."""

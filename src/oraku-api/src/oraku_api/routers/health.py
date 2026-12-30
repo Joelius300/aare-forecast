@@ -21,40 +21,45 @@ router = APIRouter(tags=["health"])
 async def get_health(
     request: Request, response: Response, latest_caches: Annotated[CachesType, Depends(get_caches)]
 ) -> Health:
+    """
+    Checks whether the temperature forecasts of all available cities are up to date.
+    The age (in seconds) is the one of the oldest forecast, ages contains the ones of every city.
+    """
     BAD_STATUS = 500
-    # use the temperature cache for health checks since we want to ensure service health. flow has lower priority.
+    NO_FORECAST_AGE = 9999999
+    # use the temperature caches for health checks since we want to ensure service health. flow has lower priority.
     variable = "temp"
-    default_latest_cache = latest_caches[variable]
+    caches = {city: latest_caches[variable, city] for city in settings.available_cities}
 
-    # in the best case, the cache is still fresh, and we're sure (enough) that we're up to date.
-    # this needs to be revisited once more than one location is supported.
-    if default_latest_cache.fresh:
+    # in the best case, the caches are still fresh, and we're sure (enough) that we're up to date.
+    stale_cities = [city for city, cache in caches.items() if not cache.fresh]
+    if not stale_cities:
         logger.debug("[server-side cache] hit cache in health endpoint")
-        return Health(status="OK", age=int(default_latest_cache.age.total_seconds()))
+        ages = {city: int(cache.age.total_seconds()) for city, cache in caches.items()}
+        return Health(status="OK", age=max(ages.values()), ages=ages)
 
-    # if the cache is stale, we need to fetch from the database.
+    # if a cache is stale, we need to fetch from the database.
     # in case the database has issues, this will cause an exception and the health endpoint will return a 500 status.
     # manually invoking open_db (wrapped in asynccontextmanager for convenience) avoids cost in fast past (cache hit).
+    missing_cities: list[str] = []
     async with asynccontextmanager(open_db)(request) as conn:
-        last_updated, latest_df = await fetch_forecast(
-            conn,
-            variable,
-            datetime.now(UTC),
-            settings.default_horizon,
-            settings.default_city,
-            settings.maximum_forecast_age,
-            settings.tz,
-        )
+        for city in stale_cities:
+            last_updated, latest_df = await fetch_forecast(
+                conn,
+                variable,
+                datetime.now(UTC),
+                settings.default_horizon,
+                city,
+                settings.maximum_forecast_age,
+                settings.tz,
+            )
 
-    logger.debug("[server-side cache] had to fetch in health endpoint")
+            if last_updated is None:
+                missing_cities.append(city)
+                continue
 
-    # if we get no data at all when fetching with from == now, we're in deep trouble
-    if last_updated is None:
-        response.status_code = BAD_STATUS
-        return Health(status="NOK", age=9999999)
-
-    # if we got the latest data, update the cache for the next health check (or forecast request)
-    default_latest_cache.update(last_updated, latest_df)
+            # if we got the latest data, update the cache for the next health check (or forecast request)
+            caches[city].update(last_updated, latest_df)
 
     # in the good case, new data was fetched, is now ready/fresh in the cache and everything is ok.
     # in the bad case, the same data was fetched that is already in the stale cache.
@@ -67,10 +72,17 @@ async def get_health(
     # As an additional sidenote, even if the system is in an 'unhealthy' state, the forecast endpoint will continue
     # to return the latest data until the configured maximum forecast age is reached, then it will return empty.
 
-    age_sec = int(default_latest_cache.age.total_seconds())
-    if age_sec < settings.unhealthy_age_sec:
-        return Health(status="OK", age=age_sec)
+    logger.debug("[server-side cache] had to fetch in health endpoint")
+
+    ages = {
+        city: int(cache.age.total_seconds()) if city not in missing_cities else None for city, cache in caches.items()
+    }
+    # if we get no data at all when fetching with from == now, we're in deep trouble
+    max_age = max(age if age is not None else NO_FORECAST_AGE for age in ages.values())
+    if max_age < settings.unhealthy_age_sec:
+        return Health(status="OK", age=max_age, ages=ages)
 
     # redundant ig, but you could also check that the last forecast run was recent enough and successful.
+    logger.error(f"Some forecasts are missing or too old, ages in seconds: {ages}")
     response.status_code = BAD_STATUS
-    return Health(status="NOK", age=age_sec)
+    return Health(status="NOK", age=max_age, ages=ages)

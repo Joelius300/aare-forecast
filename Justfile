@@ -102,10 +102,10 @@ forecast:
 influx2pg:
   uv run src/oraku-influx2pg/main.py
 
-# run forecast service via docker (only works on linux, with the docker compose running, and a model in model_mount) [set model with -m or --model]
+# run forecast service via docker (only works on linux, with the docker compose running, and a model in model_mount) [set path in model_mount (without .json) with -m or --model]
 [group('run')]
 [arg("model", short="m", long)]
-forecast-docker tag='latest' model='LR-dev':
+forecast-docker tag='latest' model='CHRONOS2-global/CHRONOS2-global':
     docker run --env ORAKU_CONNECTION_STRING="host=172.17.0.1 dbname=aare_oraku user=postgres password=password" --env ORAKU_MODEL_PATH="/models/{{model}}.json" --env ORAKU_LOGGING_LEVEL="DEBUG" --env PYTHONUNBUFFERED=1 --mount type=bind,src=$PWD/model_mount,dst=/models --rm aare-oraku-forecast:{{tag}}
 
 # run forecast api via docker (only works on linux, with the docker compose running) [port with -p]

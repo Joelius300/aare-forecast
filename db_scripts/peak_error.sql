@@ -25,7 +25,8 @@ CREATE TABLE forecast_peak_error (
     PRIMARY KEY (location, look_time, day)
 );
 
--- 2. create procedure to calculate the peak errors of all finished days within the lookback
+-- 2. create procedure to calculate the peak errors of all finished days within the lookback, for all locations that have
+-- forecasts and measurements in mirror_hydro (see ORAKU_FIELDS of influx2pg)
 CREATE OR REPLACE PROCEDURE refresh_forecast_peak_error(job_id INT DEFAULT NULL, config JSONB DEFAULT NULL)
 LANGUAGE plpgsql
 AS $$
@@ -52,8 +53,7 @@ BEGIN
 
     -- delete and re-insert instead of upserting, because late measurements can also cause a day to become ignored
     DELETE FROM forecast_peak_error e
-    WHERE e.day >= first_day
-      AND e.location = 'BERN';
+    WHERE e.day >= first_day;
 
     INSERT INTO forecast_peak_error (
         day,
@@ -86,8 +86,7 @@ BEGIN
         INNER JOIN mirror_hydro a
             ON a.time >= d.day_start
            AND a.time < d.day_end
-        WHERE a.location = 'BERN'
-          AND a.temperature IS NOT NULL
+        WHERE a.temperature IS NOT NULL
           AND a.time >= first_day::timestamp AT TIME ZONE tz  -- redundant, but allows excluding chunks
         GROUP BY d.day, d.day_start, d.day_end, a.location
         -- days have 23 or 25 hours when switching to/from daylight saving time
@@ -152,8 +151,9 @@ CALL refresh_forecast_peak_error(config => jsonb_build_object(
     'lookback', (now() - '2026-01-01T00:00:00')::text
 ));
 
--- 5. Query it like so
+-- 5. Query it like so. Always filter or group by location, otherwise the errors of all locations are mixed.
 SELECT
+    location,
     look_time,
     count(*) AS days,
     percentile_cont(0.5) within group (order by temp_err) as "temp_err_p50",
@@ -163,6 +163,5 @@ SELECT
     percentile_cont(0.8) within group (order by time_err) as "time_err_p80",
     percentile_cont(0.95) within group (order by time_err) as "time_err_p95"
 FROM forecast_peak_error
-WHERE location = 'BERN'
-GROUP BY look_time
-ORDER BY look_time;
+GROUP BY location, look_time
+ORDER BY location, look_time;

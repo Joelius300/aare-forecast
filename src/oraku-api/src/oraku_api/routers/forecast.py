@@ -88,7 +88,7 @@ async def _get_forecast(
         )
 
     internal_var = VARIABLES_EXT2INT[variable]
-    default_latest_cache = latest_caches[internal_var]
+    latest_cache = latest_caches[internal_var, city]
 
     # it's a cacheable request:
     # if no 'from' was passed at all (fetching latest),
@@ -96,17 +96,17 @@ async def _get_forecast(
     # BUT in that case the requested time must be later than the last cache update,
     # otherwise we would return data that is too new.
     ss_cacheable = fetching_latest or (
-        from_ > now - default_latest_cache.tolerance
-        and (default_latest_cache.last_updated is None or from_ >= default_latest_cache.last_updated)
+        from_ > now - latest_cache.tolerance
+        and (latest_cache.last_updated is None or from_ >= latest_cache.last_updated)
     )
 
-    # additionally, the cache must only be used when the request is all default parameters!
+    # additionally, the cache (one per city) must only be used when all the other parameters are default!
     # it would be possible to support all horizons shorter than what's stored in the cache, but prob not worth it.
-    ss_cacheable = ss_cacheable and horizon == settings.default_horizon and city == settings.default_city
+    ss_cacheable = ss_cacheable and horizon == settings.default_horizon
 
     # TODO improve server caching to handle irregular, schedule-based updates instead of fixed interval
-    if ss_cacheable and default_latest_cache.fresh:
-        run_ts, df = default_latest_cache.last_updated, default_latest_cache.data
+    if ss_cacheable and latest_cache.fresh:
+        run_ts, df = latest_cache.last_updated, latest_cache.data
         assert df is not None and run_ts is not None, "df or run_ts were None from cache!"
         logger.debug("[server-side cache] hit cache in forecast endpoint")
     else:
@@ -118,7 +118,7 @@ async def _get_forecast(
 
         if ss_cacheable and run_ts is not None:
             logger.debug("[server-side cache] updated cache in forecast endpoint")
-            default_latest_cache.update(run_ts, df)
+            latest_cache.update(run_ts, df)
 
     if run_ts is None:
         # instead of an error, return an empty response.
@@ -156,9 +156,7 @@ async def _get_forecast(
         # note: our expected_interval is of course only for our own runs (temperature forecasts), so flow forecasts
         # will be cached less aggressive than we could. To avoid complexity and because the interval is dynamic, KISS.
         # TODO improve client caching to handle irregular, schedule-based updates instead of fixed interval
-        set_client_caching(
-            response, now, run_ts, default_latest_cache.expected_interval, default_latest_cache.tolerance
-        )
+        set_client_caching(response, now, run_ts, latest_cache.expected_interval, latest_cache.tolerance)
 
     df = df[["time", internal_var]].rename(columns={internal_var: "value"})
 

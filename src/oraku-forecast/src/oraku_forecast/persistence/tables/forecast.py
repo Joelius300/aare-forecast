@@ -46,6 +46,7 @@ def forecast_to_long(forecast: pd.DataFrame, variable: str) -> pd.DataFrame:
     """
     Convert a forecast with one column per target (e.g. temp_bern, temp_thun) to one row per time and location,
     as stored in ForecastTable. All targets must be of the same variable (e.g. temp).
+    Missing values are dropped because the forecasts for the different locations don't necessarily start at the same time.
     """
     df = forecast.melt(id_vars=["run_ts", "time"], var_name="target", value_name=variable)
     locations = {target: target.removeprefix(f"{variable}_").upper() for target in df["target"].unique()}
@@ -55,4 +56,4 @@ def forecast_to_long(forecast: pd.DataFrame, variable: str) -> pd.DataFrame:
 
     df["location"] = df["target"].map(locations)
 
-    return df[["run_ts", "time", "location", variable]]
+    return df[["run_ts", "time", "location", variable]].dropna(subset=[variable], ignore_index=True)

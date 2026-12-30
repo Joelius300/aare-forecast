@@ -14,6 +14,7 @@ import torch
 from darts import TimeSeries
 from darts.utils.likelihood_models.torch import QuantileRegression
 
+from aare.locations import get_upstream
 from aare_train.evaluation.evaluation import evaluate_model, filter_months, store_results
 from aare_train.evaluation.probabilistic import get_prob_metrics
 from aare_train.features.registry import FEATURES
@@ -30,39 +31,41 @@ logger = logging.getLogger(__name__)
 # otherwise they'd be evaluated on fewer forecasts. Same as in the trainer, so fine-tuned models get the same forecasts.
 MIN_CONTEXT = 168
 
-PAST_FEATURES = ["flow_bern_meas"]
-FUTURE_FEATURES = ["tt_bern", "ss_bern", "rr_bern", "rh_bern", "wind_bern", "flow_bern"]
+PAST_FEATURES = ["flow_meas", "temp_upstream"]
+FUTURE_FEATURES = ["tt", "ss", "rr", "rh", "wind", "flow"]
 
 
 @dataclass
 class Covariates:
-    """Names of the components (not features) to use."""
+    """Location-independent features to use."""
 
     past: list[str] = field(default_factory=list)
     future: list[str] = field(default_factory=list)
 
 
-WIND = ["wind_x_bern", "wind_y_bern"]
-FLOW = ["flow_bern_meas"]  # there is no flow forecast during inference, so it can only be a past covariate
+FLOW = ["flow_meas"]  # there is no flow forecast during inference, so it can only be a past covariate
 
 COVARIATES = {
     "none": Covariates(),
-    "tt": Covariates(future=["tt_bern"]),
-    "tt-ss": Covariates(future=["tt_bern", "ss_bern"]),
-    "tt-rr": Covariates(future=["tt_bern", "rr_bern"]),
-    "tt-rh": Covariates(future=["tt_bern", "rh_bern"]),
-    "tt-wind": Covariates(future=["tt_bern", *WIND]),
-    "tt-flow": Covariates(past=FLOW, future=["tt_bern"]),
-    "tt-ss-flow": Covariates(past=FLOW, future=["tt_bern", "ss_bern"]),
-    "all": Covariates(past=FLOW, future=["tt_bern", "ss_bern", "rr_bern", "rh_bern", *WIND]),
+    "tt": Covariates(future=["tt"]),
+    "tt-ss": Covariates(future=["tt", "ss"]),
+    "tt-rr": Covariates(future=["tt", "rr"]),
+    "tt-rh": Covariates(future=["tt", "rh"]),
+    "tt-wind": Covariates(future=["tt", "wind"]),
+    "tt-flow": Covariates(past=FLOW, future=["tt"]),
+    "tt-ss-flow": Covariates(past=FLOW, future=["tt", "ss"]),
+    "all": Covariates(past=FLOW, future=["tt", "ss", "rr", "rh", "wind"]),
     # upper bound with a perfect flow forecast, not possible during inference
-    "tt-flowfc": Covariates(future=["tt_bern", "flow_bern"]),
+    "tt-flowfc": Covariates(future=["tt", "flow"]),
+    # water temperature of the next location upstream
+    "tt-ss-upstream": Covariates(past=["temp_upstream"], future=["tt", "ss"]),
 }
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Evaluate zero-shot Chronos-2 with covariates (on val data)")
     parser.add_argument("--covariates", nargs="+", choices=list(COVARIATES), default=list(COVARIATES))
+    parser.add_argument("--location", default="bern", help="Location to forecast")
     parser.add_argument("--context-lengths", nargs="+", type=int, default=[168, 512, 2048])
     parser.add_argument(
         "--weather-horizon",
@@ -82,12 +85,26 @@ def parse_args():
     return parser.parse_args()
 
 
-def select(series: list[TimeSeries] | None, components: list[str]) -> list[TimeSeries] | None:
-    return [s[components] for s in series] if series and components else None
+def select(series: list[TimeSeries] | None, names: list[str], location: str) -> list[TimeSeries] | None:
+    """Select the components of the features."""
+    if not series or not names:
+        return None
+
+    components: list[str] = []
+    for name in names:
+        local = FEATURES.localize(name, location)
+        # wind is the only feature with multiple components
+        components.extend([local.replace("wind", c) for c in ("wind_x", "wind_y")] if name == "wind" else [local])
+
+    return [s[components] for s in series]
 
 
 def main():
     args = parse_args()
+    if "tt-ss-upstream" in args.covariates and get_upstream(args.location) is None:
+        logger.warning(f"There is no upstream location for {args.location}, skipping tt-ss-upstream")
+        args.covariates.remove("tt-ss-upstream")
+
     if min(args.context_lengths) < MIN_CONTEXT:
         raise ValueError(f"Context lengths must be at least {MIN_CONTEXT}")
 
@@ -96,10 +113,13 @@ def main():
     season = general["season_start"], general["season_end"]
     horizon = args.horizon or general["forecast_horizon"]
 
+    def localize(name: str) -> str:
+        return FEATURES.localize(name, args.location)
+
     fs = FeatureSet(
-        FEATURES[general["target"]],
-        past=FEATURES.get_many(PAST_FEATURES),
-        future=FEATURES.get_many(FUTURE_FEATURES),
+        FEATURES[localize(general["target"])],
+        past=[FEATURES[localize(name)] for name in PAST_FEATURES],
+        future=[FEATURES[localize(name)] for name in FUTURE_FEATURES],
         sources=build_training_sources(),
         split_params=params["split"],
         keep_gaps=True,
@@ -110,6 +130,8 @@ def main():
 
     suffix = f"-{horizon}h" if args.horizon else ""
     suffix += f"-weather{args.weather_horizon}h" if args.weather_horizon else ""
+    if args.location != general["locations"][0]:
+        suffix += f"-{args.location}"  # not for the default location, like for the baselines (see result_name)
     suffix += "-test" if args.use_test else ""
     results = []
     for context in args.context_lengths:
@@ -132,8 +154,8 @@ def main():
                 horizon,
                 params["validation"]["stride"],
                 params["validation"]["min_lookback_hours"],
-                past_cov=select(pc, covs.past),
-                future_cov=select(fc, covs.future),
+                past_cov=select(pc, covs.past, args.location),
+                future_cov=select(fc, covs.future, args.location),
                 tz=general["timezone"],
                 month_filter=season,
                 get_raw=True,
@@ -146,7 +168,13 @@ def main():
                 store_results(f"CHRONOS2-{name}-{context}{suffix}", metrics, raw_metrics, samples, override=True)
 
     df = pd.DataFrame(results)
-    df.to_csv(METRICS_FOLDER / f"CHRONOS2-covariates{suffix}.csv", index=False)
+    summary_path = METRICS_FOLDER / f"CHRONOS2-covariates{suffix}.csv"
+    summary = df
+    if summary_path.exists():
+        # keep the results of all other combinations. "none" must not be parsed as NaN.
+        existing = pd.read_csv(summary_path, keep_default_na=False, na_values=[""])
+        summary = pd.concat([existing, df]).drop_duplicates(["covariates", "context"], keep="last")
+    summary.to_csv(summary_path, index=False)
     for metric in ("mae", "rmse", "madpd", "crps", "coverage_80"):
         print(f"\n{metric.upper()}")
         print(df.pivot(index="covariates", columns="context", values=metric).loc[args.covariates].round(3).to_string())

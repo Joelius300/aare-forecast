@@ -1,3 +1,4 @@
+import argparse
 import itertools
 import logging
 
@@ -18,13 +19,25 @@ from aare_train.tuning.lr_tuner import DuplicateLagsPruner, LRTuner
 logger = logging.getLogger(__name__)
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Tune the hyperparameters of the linear model")
+    parser.add_argument(
+        "--locations",
+        nargs="+",
+        default=["bern"],
+        help="Locations to train on, optimizes the mean over all of them. Every combination has its own study.",
+    )
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
     params = read_params()
 
     features: FeatureIdentifiers = {
-        "targets": ["temp_bern"],
+        "targets": ["temp"],
         "future": [
-            f"{feat}_bern{suffix}"
+            f"{feat}{suffix}"
             for feat, suffix in itertools.product(
                 ["tt", "ss", "rr", "rh", "wind"],
                 ["", "_log", "_sq", "_cube", "_sqrt", "_ma3", "_ma6", "_ma12", "_diff", "_diff_sq"],
@@ -33,9 +46,16 @@ def main():
     }
 
     model_name = "LR"
-    run_name = "tune-LR-ridge"
+    run_name = f"tune-LR-ridge-{'-'.join(args.locations)}"
 
-    tuner = LRTuner(model_name, params, features, build_training_sources(), enabled_regularizations="ridge")
+    tuner = LRTuner(
+        model_name,
+        params,
+        features,
+        build_training_sources(),
+        enabled_regularizations="ridge",
+        locations=args.locations,
+    )
 
     study = optuna.create_study(
         study_name=run_name,

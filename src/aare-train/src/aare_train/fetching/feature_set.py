@@ -1,5 +1,5 @@
 import itertools
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 
 import darts
@@ -12,6 +12,33 @@ from aare_train.darts_utils import align_to, split_on_gaps
 from aare_train.features.base.feature import Feature
 from aare_train.fetching.inputs import feature_frame, fetch_inputs
 from aare_train.params import SplitParams
+
+SeriesGroup = tuple[list[TimeSeries], list[TimeSeries] | None, list[TimeSeries] | None]
+"""Targets, past and future covariates. All lists have the same length and the series at the same index are aligned."""
+
+
+def pool(groups: Iterable[SeriesGroup]) -> SeriesGroup:
+    """
+    Combine the series of multiple locations to train a single model on all of them. They must consist of the same
+    features in the same order, but the components keep their names (temp_bern, temp_thun).
+    """
+    targets, pcs, fcs = zip(*groups, strict=True)
+
+    def _chain(name: str, covs: tuple[list[TimeSeries] | None, ...]) -> list[TimeSeries] | None:
+        present = [cov for cov in covs if cov is not None]
+        if not present:
+            return None
+        if len(present) != len(covs):
+            raise ValueError(f"Either all or none of the locations must have {name} covariates")
+
+        return list(itertools.chain(*present))
+
+    pooled = list(itertools.chain(*targets)), _chain("past", pcs), _chain("future", fcs)
+    for series in pooled:
+        if series and len({ts.n_components for ts in series}) > 1:
+            raise ValueError(f"The locations have a different number of components: {[ts.components for ts in series]}")
+
+    return pooled
 
 
 # TODO it would be very nice to have the option (maybe per feature) to
@@ -62,9 +89,7 @@ class FeatureSet:
             self._targets, (self._past if self._past else []), (self._future if self._future else [])
         )
 
-    def _prepare(
-        self, frames: Mapping[str, pd.DataFrame], min_len: int = 1
-    ) -> tuple[list[TimeSeries], list[TimeSeries] | None, list[TimeSeries] | None]:
+    def _prepare(self, frames: Mapping[str, pd.DataFrame], min_len: int = 1) -> SeriesGroup:
         assert min_len >= 1, f"invalid min_len {min_len}"
 
         # make all the features and combine them into a single wide series

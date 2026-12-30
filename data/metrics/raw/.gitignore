@@ -16,3 +16,9 @@
 /LOCF-test.parquet
 /SNAIVE-test.parquet
 /MEAN-test.parquet
+/CHRONOS2.parquet
+/LOCF-thun.parquet
+/SNAIVE-thun.parquet
+/MEAN-thun.parquet
+/TIMESFM-thun.parquet
+/CHRONOS2-thun.parquet

@@ -763,7 +763,7 @@ def _(mo):
 
     **Costs**: the model is 480 MB (LR: a few KB) and needs torch. Training takes about 5 minutes on an RTX 3080 Ti and needs around 7 GB of GPU memory. Inference for a single forecast works on CPU.
 
-    **Ideas**: train on real weather forecasts once the archive is long enough (`tt_bern_fc`), or on multiple locations at once.
+    **Ideas**: train on real weather forecasts once the archive is long enough (`tt_bern_fc`). Training on multiple locations at once is in notebook 34.
     """)
 
 

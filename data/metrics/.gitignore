@@ -8,3 +8,8 @@
 /ARIMA_tt_fc.json
 /LR-dev.json
 /CHRONOS2.json
+/LOCF-thun.json
+/SNAIVE-thun.json
+/MEAN-thun.json
+/TIMESFM-thun.json
+/CHRONOS2-thun.json

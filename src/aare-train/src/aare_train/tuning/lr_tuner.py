@@ -44,13 +44,14 @@ class LRTuner(BaseTuner):
         features: FeatureIdentifiers,
         sources: Mapping[str, DataSource],
         enabled_regularizations: Sequence[RegularizationType] | RegularizationType = "none",
+        locations: Sequence[str] | None = None,
     ):
-        super().__init__(model_name, params, features, sources)
+        super().__init__(model_name, params, features, sources, locations)
         self.enabled_regularizations = enabled_regularizations
 
     @override
     def create_trainer(self):
-        return LRTrainer(self.params, self.features, self.sources)
+        return LRTrainer(self.params, self.features, self.sources, locations=self.locations)
 
     @override
     def get_model(self, trial: Trial) -> ModelType:

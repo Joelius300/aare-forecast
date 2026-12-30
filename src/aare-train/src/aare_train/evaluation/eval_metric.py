@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import ClassVar, cast
 
@@ -68,6 +69,15 @@ class EvalMetric:
             mae_std=std[0] if std is not None else None,
             rmse_std=std[1] if std is not None else None,
             madpd_std=std[2] if std is not None else None,
+        )
+
+    @classmethod
+    def mean(cls, metrics: "Sequence[EvalMetric]"):
+        """Mean of the metrics over multiple locations, every one has the same weight. Without STD."""
+        return EvalMetric(
+            mae=sum(m.mae for m in metrics) / len(metrics),
+            rmse=sum(m.rmse for m in metrics) / len(metrics),
+            madpd=sum(m.madpd for m in metrics) / len(metrics),
         )
 
     @classmethod

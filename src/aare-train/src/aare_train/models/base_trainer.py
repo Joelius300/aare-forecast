@@ -1,3 +1,4 @@
+import logging
 import os
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
@@ -26,10 +27,17 @@ from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.evaluation.evaluation import evaluate_model, filter_months
 from aare_train.evaluation.probabilistic import get_prob_metrics, get_quantile_columns
 from aare_train.features.registry import FEATURES
-from aare_train.fetching.feature_identifiers import FeatureIdentifiers, features_by_location
-from aare_train.fetching.feature_set import FeatureSet
+from aare_train.fetching.feature_identifiers import (
+    FeatureIdentifiers,
+    all_feature_names,
+    features_by_location,
+    is_masked,
+)
+from aare_train.fetching.feature_set import FeatureSet, SeriesGroup, pool
 from aare_train.normalization import get_scalers
 from aare_train.params import Params
+
+logger = logging.getLogger(__name__)
 
 ModelType = TorchForecastingModel | SKLearnModel
 
@@ -52,25 +60,26 @@ class BaseTrainer(ABC):
     ):
         """
         :param locations: Locations to train on if the features are location-independent (temp instead of temp_bern).
+          A single global model is trained on the series of all of them, but it's evaluated separately for each one.
         """
         self.has_past_features = bool(features.get("past"))
-        if locations and len(locations) > 1:
-            raise NotImplementedError("Only supports a single location")
-
-        all_features = features
-        features = next(iter(features_by_location(features, locations).values()))
-        ds = FeatureSet(
-            targets=FEATURES.get_many(features["targets"]),
-            future=FEATURES.get_many(features.get("future")),
-            past=FEATURES.get_many(features.get("past")),
-            sources=sources,
-            split_params=params["split"],
-            as_of=as_of,
-            keep_gaps=self.KEEP_GAPS,
-        )
-
-        self._train = ds.get_train()
-        self._val = ds.get_val()
+        localized = features_by_location(features, locations)
+        self._assert_not_only_masked(localized)
+        # data by location, the only one is None if the features already contain their location
+        self._train: dict[str | None, SeriesGroup] = {}
+        self._val: dict[str | None, SeriesGroup] = {}
+        for loc, feats in localized.items():
+            ds = FeatureSet(
+                targets=FEATURES.get_many(feats["targets"]),
+                future=FEATURES.get_many(feats.get("future")),
+                past=FEATURES.get_many(feats.get("past")),
+                sources=sources,
+                split_params=params["split"],
+                as_of=as_of,
+                keep_gaps=self.KEEP_GAPS,
+            )
+            self._train[loc] = ds.get_train()
+            self._val[loc] = ds.get_val()
 
         self.tz = params["general"]["timezone"]
         self.horizon = params["general"]["forecast_horizon"]
@@ -89,7 +98,20 @@ class BaseTrainer(ABC):
             "features_past": features.get("past", []),
         }
         if locations:
-            self.hparams_general |= {"locations": locations, "features_original": all_features}
+            self.hparams_general["locations"] = locations
+
+    def _assert_not_only_masked(self, localized: Mapping[str | None, FeatureIdentifiers]):
+        """Raise if there are features without any values that the model can't deal with or that are entirely useless."""
+        names = {loc: all_feature_names(feats) for loc, feats in localized.items()}
+        masked = {loc: [is_masked(name) for name in feats] for loc, feats in names.items()}
+        if not self.KEEP_GAPS and any(any(m) for m in masked.values()):
+            raise ValueError(
+                f"{type(self).__name__} doesn't support missing values, so it can't use features that don't exist at "
+                + f"every location, like the ones from upstream: {names}"
+            )
+        # masks are in the same order for every location
+        if any(all(at_locations) for at_locations in zip(*masked.values(), strict=True)):
+            raise ValueError(f"At least one feature doesn't exist at any of the locations: {names}")
 
     @staticmethod
     def _prefix_dict(vals: Mapping[str, Any], prefix: str):
@@ -172,8 +194,8 @@ class BaseTrainer(ABC):
         """Fit the model on training data with validation."""
         mlflow.log_params(self.hparams_general)
 
-        train_target, train_pc, train_fc = self._train
-        val_target, val_pc, val_fc = self._val
+        train_target, train_pc, train_fc = pool(self._train.values())
+        val_target, val_pc, val_fc = pool(self._val.values())
         scalers = self._get_scalers(train_target, train_pc, train_fc)
 
         assert (train_fc is not None) == (val_fc is not None), "train has fc but val does not, or vice versa"
@@ -237,9 +259,31 @@ class BaseTrainer(ABC):
 
         metrics = None
         if evaluate:
-            metrics = self._evaluate(model, val_target, val_pc, val_fc, scalers)
+            metrics = self._evaluate_locations(model, min_len, scalers)
 
         return scalers, metrics
+
+    def _evaluate_locations(self, model: ModelType, min_len: int, scalers: DataTransformers) -> EvalMetric:
+        """
+        Evaluate the model on the validation data of every location. If there are multiple, they are logged with their
+        location (eval_bern_mae) and the mean over all locations is returned and logged as usual (eval_mae).
+        """
+        metrics: list[EvalMetric] = []
+        for loc, group in self._val.items():
+            prefix = f"eval_{loc}" if len(self._val) > 1 else "eval"
+            target, pc, fc = (exclude_short_series(series, min_len) for series in group)
+            assert target is not None, "no target"
+            metrics.append(self._evaluate(model, target, pc, fc, scalers, prefix))
+            logger.info(f"Metrics for {loc or 'the target'}: {metrics[-1]}")
+
+        if len(metrics) == 1:
+            return metrics[0]
+
+        mean = EvalMetric.mean(metrics)
+        if mlflow.active_run() is not None:
+            self.log_metrics_prefix({k: v for k, v in mean.to_dict().items() if v is not None}, "eval")
+
+        return mean
 
     def _evaluate(
         self,
@@ -248,6 +292,7 @@ class BaseTrainer(ABC):
         val_pc: list[TimeSeries] | None,
         val_fc: list[TimeSeries] | None,
         scalers: DataTransformers,
+        prefix: str = "eval",
     ) -> EvalMetric:
         """Evaluate the model on validation data and optionally log metrics and the sample figure to mlflow."""
         metrics, samples, raw_metrics = evaluate_model(
@@ -271,12 +316,12 @@ class BaseTrainer(ABC):
         run = mlflow.active_run()
 
         if run is not None:
-            self.log_metrics_prefix({k: v for k, v in metrics_dict.items() if v is not None}, "eval")
+            self.log_metrics_prefix({k: v for k, v in metrics_dict.items() if v is not None}, prefix)
             if get_quantile_columns(raw_metrics):
                 in_season = filter_months(raw_metrics, self.season)
-                self.log_metrics_prefix(get_prob_metrics(in_season), "eval")
+                self.log_metrics_prefix(get_prob_metrics(in_season), prefix)
             sample_fig = samples.plot(str(run.info.run_name))  # pyright: ignore[reportUnknownMemberType]
-            mlflow.log_figure(sample_fig, artifact_file="samples.png")
+            mlflow.log_figure(sample_fig, artifact_file=f"samples{prefix.removeprefix('eval')}.png")
             plt.close(sample_fig)  # otherwise it's kept in memory, well done matplotlib
 
         return metrics

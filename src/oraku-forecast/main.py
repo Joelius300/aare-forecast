@@ -95,6 +95,7 @@ async def main_unwrapped(args: CliArgs):
         measured = RemoteExistenzStore()
         forecast_source = ForecastTableSource(conn_pool, FORECAST_SOURCE_NAME, METEOTEST_LOCATIONS)
         # fail early if the model needs something we don't provide. older models don't have their sources in the metadata.
+        # TODO remove backwards compat once newer model is in production
         needed_sources = set(
             model_meta.get("sources") or get_required_sources(model_meta["features"], model_meta.get("locations"))
         )

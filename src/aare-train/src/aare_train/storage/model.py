@@ -1,6 +1,7 @@
 import logging
 import pickle
 from collections.abc import Sequence
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast, overload
@@ -192,14 +193,20 @@ def load_model_from_meta(
     assert scalers_path.is_absolute()
 
     load_kwargs: dict[str, Any] = {}
+    load_context: AbstractContextManager[None] = nullcontext()
     if issubclass(model_cls, TorchForecastingModel):
         import torch
 
+        from aare_train.compat.mmap_checkpoint import mmap_checkpoints
+
+        load_context = mmap_checkpoints()  # lets the kernel evict the checkpoint, needs a third less memory
         # the trainer kwargs aren't stored with the model, and by default every forecast would write to ./lightning_logs
         load_kwargs["pl_trainer_kwargs"] = {"logger": False}
         if not torch.cuda.is_available():
             load_kwargs["map_location"] = "cpu"  # otherwise models trained on a GPU can't be loaded
-    model = cast(GlobalForecastingModel, model_cls.load(str(model_path), **load_kwargs))
+
+    with load_context:
+        model = cast(GlobalForecastingModel, model_cls.load(str(model_path), **load_kwargs))
 
     with open(scalers_path, "rb") as file:
         scalers = pickle.load(file)

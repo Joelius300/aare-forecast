@@ -5,6 +5,8 @@ from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, NotRequired, TypedDict, cast
 
 from darts.models.forecasting.forecasting_model import GlobalForecastingModel
+from darts.utils.likelihood_models.base import Likelihood
+from torch.nn import Module
 
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers
 
@@ -60,6 +62,8 @@ class _ClassEncoder(json.JSONEncoder):
             return o.__module__ + "." + o.__qualname__
         elif isinstance(o, (Path, PosixPath, WindowsPath)):
             return str(o)
+        elif isinstance(o, (Likelihood, Module)):
+            return repr(o)  # only informational, part of the internal params of torch models
 
         return super().default(o)
 

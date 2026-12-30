@@ -5,7 +5,9 @@ from typing import Literal, cast
 
 from darts import TimeSeries
 from darts.models.forecasting.forecasting_model import ForecastingModel
+from darts.models.forecasting.foundation_model import FoundationModel
 from darts.models.forecasting.global_baseline_models import _GlobalNaiveModel
+from darts.utils.likelihood_models.torch import QuantileRegression
 
 from aare_train.compat.types import DataTransformers
 
@@ -40,10 +42,20 @@ def historical_forecasts(
         raise ValueError("Cannot evaluate a model which doesn't support non-retrainable historical forecasts.")
 
     parallel = _validate_parallel(parallel, model, val)
+    data_transformers = data_transformers or None  # darts can't handle an empty dict
 
     if isinstance(model, _GlobalNaiveModel):
         # only takes the components etc. global naive don't care about the values
         model.fit(val[0])
+    elif isinstance(model, FoundationModel) and model.enable_finetuning is False:
+        # zero-shot, so this just loads the pre-trained weights and takes the components (including covariates).
+        # use the longest series because it has to be at least input_chunk_length long.
+        i = max(range(len(val)), key=lambda i: len(val[i]))
+        model.fit(
+            val[i],
+            past_covariates=past_cov if past_cov is None or isinstance(past_cov, TimeSeries) else past_cov[i],
+            future_covariates=future_cov if future_cov is None or isinstance(future_cov, TimeSeries) else future_cov[i],
+        )
 
     # simulate historical forecasts (without retraining!)
     return _historical_forecasts_parallel(
@@ -78,7 +90,9 @@ def _historical_forecasts_parallel(
         if cov is not None and not isinstance(cov, TimeSeries) and len(cov) != len(val):
             raise ValueError(f"When passing {name} as a list, it must have the same number of entries as val")
 
-    actual_num_samples = num_samples if model.supports_probabilistic_prediction else 1
+    # directly get the quantiles if possible instead of sampling from them, which is only an approximation
+    predict_quantiles = isinstance(getattr(model, "likelihood", None), QuantileRegression)
+    actual_num_samples = num_samples if model.supports_probabilistic_prediction and not predict_quantiles else 1
 
     if not parallel:
         return cast(
@@ -96,6 +110,7 @@ def _historical_forecasts_parallel(
                 retrain=False,
                 num_samples=actual_num_samples,
                 verbose=verbose,  # seemingly only for retraining, so probably useless
+                predict_likelihood_parameters=predict_quantiles,
                 data_transformers=data_transformers,
                 random_state=random_state,
             ),
@@ -123,6 +138,7 @@ def _historical_forecasts_parallel(
             [stride] * len(prioritized),
             [horizon] * len(prioritized),
             [actual_num_samples] * len(prioritized),
+            [predict_quantiles] * len(prioritized),
             _prioritize_cov(past_cov),
             _prioritize_cov(future_cov),
             [data_transformers] * len(prioritized),
@@ -140,6 +156,7 @@ def _parallel_forecast_step(
     stride: int,
     horizon: int,
     num_samples: int,
+    predict_quantiles: bool,
     past_cov: TimeSeries | None,
     future_cov: TimeSeries | None,
     data_transformers: DataTransformers | None,
@@ -157,6 +174,7 @@ def _parallel_forecast_step(
         last_points_only=False,
         retrain=False,
         num_samples=num_samples,
+        predict_likelihood_parameters=predict_quantiles,
         verbose=False,  # no need in another process
         data_transformers=data_transformers,
         random_state=random_state,

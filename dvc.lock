@@ -98,3 +98,27 @@ stages:
       hash: md5
       md5: 919ece3db6136ff4080cbb2294d7ca04
       size: 2221060
+  chronos2-baseline:
+    cmd: uv run scripts/chronos2_baseline.py
+    params:
+      params.yaml:
+        chronos2.hub_model_name: amazon/chronos-2
+        chronos2.input_chunk_length: 512
+        general.forecast_horizon: 96
+        split.test_split: '2023-02-01'
+        split.val_split: '2019-02-01'
+        validation.min_lookback_hours: 24
+        validation.stride: 23
+    outs:
+    - path: data/forecast_samples/CHRONOS2.pkl
+      hash: md5
+      md5: 31dcaa36afe4548c28dd179e96d8e4ee
+      size: 28385
+    - path: data/metrics/CHRONOS2.json
+      hash: md5
+      md5: fb0f69b6307fbf0b26ddce9fd69df7ec
+      size: 180
+    - path: data/metrics/raw/CHRONOS2.parquet
+      hash: md5
+      md5: 98baf50006b0889e44ad6895e18fecc3
+      size: 2173268

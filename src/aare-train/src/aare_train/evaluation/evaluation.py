@@ -2,6 +2,7 @@ import itertools
 import json
 import logging
 import pickle
+import re
 from collections.abc import Sequence
 from datetime import tzinfo
 from typing import Literal, overload
@@ -19,6 +20,7 @@ from aare_train.evaluation.eval_forecast import EvalForecast
 from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.evaluation.forecast_samples import ForecastSamples
 from aare_train.evaluation.historical_forecasts import historical_forecasts
+from aare_train.evaluation.probabilistic import quantile_column
 from aare_train.paths import FORECAST_SAMPLES_FOLDER, METRICS_FOLDER
 
 logger = logging.getLogger(__name__)
@@ -100,13 +102,16 @@ def evaluate_model(
     """
     Evaluates a forecasting model on a validation series with a specified stride and forecast horizon.
     Pass a list of subseries without NaNs. If passing a single series, it will be split using split_on_gaps.
+    Only models that support missing values can get a list of series with NaNs, forecasts are then only evaluated if all
+    of the actual values are known. Models with a quantile likelihood are evaluated by their median and the raw metrics
+    include all quantiles (see probabilistic.py for metrics).
     Horizon and stride are in steps of the series' resolution, min_lookback_hours is always in hours.
 
     The covariates don't need to be sliced exactly, it will use the overlap of the val_subs with the covariates.
     If the future_cov has gaps, make sure that you pass val_subs with only subs where the future_cov has complete data.
 
-    Global Naive Models are "trained" first to give them knowledge about the dimensions etc. all other models are
-    expected to be trained/fitted already.
+    Global Naive Models and zero-shot foundation models are "trained" first to give them knowledge about the dimensions
+    etc. all other models are expected to be trained/fitted already.
 
     Allows for parallelization, but beware that it will replicate the model on multiple processes, so it has to be
     pickleable, and it will multiply memory usage.
@@ -206,6 +211,10 @@ def _evaluate_model(
 
     hf_df = hf_to_table(hf, tz, run_ts_delta)
     hf_df = join_true_data(hf_df, val, tz)
+    # with missing values in val, only evaluate the forecasts where everything was measured (like without them)
+    complete = hf_df["actual"].notna().to_numpy().reshape(len(hf), -1).all(axis=1)
+    hf_df = hf_df[complete.repeat(len(hf_df) // len(hf))].reset_index(drop=True)
+    hf = [to_point_forecast(fc) for fc in itertools.compress(hf, complete)]
     add_base_errors(hf_df)
     metric_df = get_run_metrics(hf_df)
     metric_df = join_start_end(metric_df, hf_df)
@@ -226,6 +235,29 @@ def get_month_mask(metric_df: pd.DataFrame, month_filter: tuple[int, int]) -> pd
     end_months = metric_df["end"].dt.month
     # make sure to also exclude those that start in december and end in january with the end >= start clause
     return (start_months >= filter_start_month) & (end_months <= filter_end_month) & (end_months >= start_months)
+
+
+def filter_months(hf_df: pd.DataFrame, month_filter: tuple[int, int]) -> pd.DataFrame:
+    """Only keep the raw metrics of forecasts that start and end within the months, see get_month_mask."""
+    runs = join_start_end(hf_df[["run_ts"]].drop_duplicates().set_index("run_ts"), hf_df)
+    return hf_df[hf_df["run_ts"].isin(runs.index[get_month_mask(runs, month_filter)])]
+
+
+def _get_quantile_components(fc: TimeSeries) -> dict[float, str]:
+    """Get the components of a quantile forecast (e.g. temp_bern_q0.050) by quantile, empty for all other forecasts."""
+    matches = {str(c): re.search(r"_q(\d\.\d+)$", str(c)) for c in fc.components}
+    return {float(m.group(1)): c for c, m in matches.items() if m}
+
+
+def to_point_forecast(fc: TimeSeries) -> TimeSeries:
+    """Reduce a probabilistic forecast (quantiles or samples) to its median. Others are returned as is."""
+    if quantiles := _get_quantile_components(fc):
+        if 0.5 not in quantiles:
+            raise ValueError("Cannot evaluate a quantile forecast without the median (0.5)")
+        median = quantiles[0.5]
+        return fc[median].with_columns_renamed(median, median.rsplit("_q", maxsplit=1)[0])
+
+    return fc.median(axis=2) if fc.is_stochastic else fc
 
 
 def get_median_and_samples(
@@ -272,15 +304,21 @@ def get_median_and_samples(
 def hf_to_table(
     hf: list[TimeSeries], tz: str | tzinfo, run_ts_delta: pd.Timedelta = pd.Timedelta(1, "s")
 ) -> pd.DataFrame:
-    """Convert a list of historical forecasts to table format with run_ts, time and pred. tz needed to make times aware."""
+    """
+    Convert a list of historical forecasts to table format with run_ts, time and pred. tz needed to make times aware.
+    For probabilistic forecasts, pred is the median. Quantile forecasts also have a column per quantile (e.g. q0.05).
+    """
     times = np.stack([fc.time_index.values for fc in hf])
 
     run_ts = times[:, 0] - run_ts_delta
     run_ts = run_ts.repeat(times.shape[1])
 
-    pred = np.concat([fc.values() for fc in hf])
+    pred = np.concat([to_point_forecast(fc).values() for fc in hf])
 
     hf_df = pd.DataFrame(pred, index=times.ravel(), columns=["pred"])
+    if quantiles := _get_quantile_components(hf[0]):
+        columns = [quantile_column(q) for q in quantiles]
+        hf_df[columns] = np.concat([fc[list(quantiles.values())].values() for fc in hf])
     hf_df = hf_df.reset_index(names="time")
     hf_df.insert(0, "run_ts", run_ts)  # add run_ts as first col
 

@@ -2,6 +2,7 @@ from pathlib import Path
 
 from aare_train.params.params_manager import params_manager_singleton
 from aare_train.params.params_types import (
+    Chronos2Params,
     FeatureParams,
     FeaturesParams,
     GeneralParams,
@@ -31,6 +32,7 @@ def set_params_file(params_file_path: str | Path):
 
 
 __all__ = [
+    "Chronos2Params",
     "FeatureParams",
     "FeaturesParams",
     "GeneralParams",

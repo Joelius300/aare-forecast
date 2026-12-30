@@ -32,6 +32,21 @@ stages:
       - data/metrics/raw/TIMESFM.parquet
     metrics:
       - data/metrics/TIMESFM.json
+  chronos2-baseline:
+    cmd: uv run scripts/chronos2_baseline.py
+    params:
+      - general.forecast_horizon
+      - split.val_split
+      - split.test_split
+      - validation.stride
+      - validation.min_lookback_hours
+      - chronos2.hub_model_name
+      - chronos2.input_chunk_length
+    outs:
+      - data/forecast_samples/CHRONOS2.pkl
+      - data/metrics/raw/CHRONOS2.parquet
+    metrics:
+      - data/metrics/CHRONOS2.json
   train-eval-model:
     cmd: uv run scripts/train.py lr --targets temp_bern
       --future tt_bern tt_bern_log tt_bern_cube tt_bern_sqrt tt_bern_ma3

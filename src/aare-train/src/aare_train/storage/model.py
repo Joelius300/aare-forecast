@@ -1,5 +1,6 @@
 import logging
 import pickle
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast, overload
@@ -10,7 +11,7 @@ from darts.models.forecasting.torch_forecasting_model import TorchForecastingMod
 
 from aare_train.compat.types import DataTransformers
 from aare_train.features.registry import FEATURES
-from aare_train.fetching.feature_identifiers import FeatureIdentifiers, all_feature_names
+from aare_train.fetching.feature_identifiers import FeatureIdentifiers, all_feature_names, features_by_location
 from aare_train.fetching.inputs import required_sources
 from aare_train.params import read_params
 from aare_train.paths import MODELS_FOLDER
@@ -59,9 +60,10 @@ def model_exists(
     return model_folder.is_dir()
 
 
-def get_required_sources(features: FeatureIdentifiers) -> set[str]:
-    """Get the names of all logical sources needed for the specified features."""
-    return required_sources(FEATURES[name] for name in all_feature_names(features))
+def get_required_sources(features: FeatureIdentifiers, locations: Sequence[str] | None = None) -> set[str]:
+    """Get the names of all logical sources needed for the specified features (at all locations)."""
+    localized = features_by_location(features, locations).values()
+    return required_sources(FEATURES[name] for group in localized for name in all_feature_names(group))
 
 
 def save_model(
@@ -73,11 +75,13 @@ def save_model(
     run_info: Any,  # no type -> no import of mlflow in aare-train, at least if possible. maybe skinny if forced.
     hparams: dict[str, Any],
     override: bool = False,
+    locations: Sequence[str] | None = None,
 ):
     """
     Store a model with all necessary information including a metadata file.
     Note, this will also store things like the current time, current commit and derived info from the run_info and
     hparams for reproducibility, so supply them. Will refuse to override unless version is 'dev' or override=True.
+    If the features are location-independent, also supply the locations the model was trained on.
     """
     base_path = _make_model_base_path_relative(name, version)
     model_folder = MODELS_FOLDER / base_path
@@ -108,7 +112,7 @@ def save_model(
         "scalers_path": str(scalers_path_rel),
         "params_path": str(params_path_rel),
         "features": features,
-        "sources": sorted(get_required_sources(features)),
+        "sources": sorted(get_required_sources(features, locations)),
         "hparams": hparams,
         "hparams_internal": _clean_model_params(model.model_params),
         "origin": {
@@ -118,6 +122,9 @@ def save_model(
             "last_commit": get_current_commit(),
         },
     }
+
+    if locations:
+        meta["locations"] = list(locations)
 
     # save model (meta) info (json)
     serialize_model_info(meta_path, meta)
@@ -184,10 +191,14 @@ def load_model_from_meta(
     scalers_path = Path(meta["scalers_path"])
     assert scalers_path.is_absolute()
 
-    # the trainer kwargs aren't stored with the model, and by default every forecast would write to ./lightning_logs
-    load_kwargs: dict[str, Any] = (
-        {"pl_trainer_kwargs": {"logger": False}} if issubclass(model_cls, TorchForecastingModel) else {}
-    )
+    load_kwargs: dict[str, Any] = {}
+    if issubclass(model_cls, TorchForecastingModel):
+        import torch
+
+        # the trainer kwargs aren't stored with the model, and by default every forecast would write to ./lightning_logs
+        load_kwargs["pl_trainer_kwargs"] = {"logger": False}
+        if not torch.cuda.is_available():
+            load_kwargs["map_location"] = "cpu"  # otherwise models trained on a GPU can't be loaded
     model = cast(GlobalForecastingModel, model_cls.load(str(model_path), **load_kwargs))
 
     with open(scalers_path, "rb") as file:

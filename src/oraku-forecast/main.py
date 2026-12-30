@@ -25,6 +25,7 @@ from aare_timescale.postgres import init_db_pool
 from aare_timescale.timescale_table import TimescaleTable
 from aare_train.compat.types import DataTransformers
 from aare_train.features.water_temp import WaterTemp
+from aare_train.fetching.feature_identifiers import features_by_location
 from aare_train.fetching.inputs import assert_sources_wired
 from aare_train.params import set_params_file
 from aare_train.storage.metadata import AareModel
@@ -77,6 +78,12 @@ async def main_unwrapped(args: CliArgs):
     # set params file for read_params to the one that was used when training the model
     set_params_file(model_meta["params_path"])
     logger.info(f"Loaded model, scalers and params from '{args.model_path}'")
+
+    # from here on, the features always contain their location (temp_bern)
+    features = list(features_by_location(model_meta["features"], model_meta.get("locations")).values())
+    if len(features) > 1:
+        raise NotImplementedError("Models for multiple locations are not supported by the forecast service yet")
+    model_meta["features"] = features[0]
 
     async with init_db_pool(args.connection_string) as conn_pool:
         # concrete data sources used as model inputs, they are only queried if the model needs them

@@ -5,7 +5,7 @@ from typing import Any, cast, overload
 import numpy as np
 from darts.dataprocessing.transformers import Mapper
 
-from aare.locations import LOC_ALIAS
+from aare.locations import LOC_ALIAS, get_upstream
 from aare_train.features.air_temp import AirTemp
 from aare_train.features.base.feature import SOURCE_SUFFIXES, Feature
 from aare_train.features.base.transformed_feature import MapperFuncType, TransformedFeature
@@ -29,6 +29,12 @@ def _get_ma_transform(n: str) -> MapperFuncType:
     )
 
 
+UPSTREAM = "upstream"
+"""Used instead of a location to refer to the next location upstream, see FeatureRegistry.localize."""
+MASKED = "masked"
+"""Suffix for a feature that only consists of missing values."""
+
+
 class FeatureRegistry:
     """
     Stateless feature registry to create feature instances by name (including suffixes).
@@ -36,6 +42,8 @@ class FeatureRegistry:
 
     Without a source suffix, features consist of measurements for the past and forecasts for the future (tt_bern).
     To use only forecasts (fc) or only measurements (meas), add a suffix after the location (tt_bern_fc, tt_bern_meas_log).
+
+    To use the same features for different locations, leave out the location and use localize (tt, tt_fc_log, temp_upstream).
     """
 
     def __init__(self, additional_features: list[type[Feature]] | None = None):
@@ -64,6 +72,7 @@ class FeatureRegistry:
             "diff": lambda ts: ts.diff(),
             "abs": lambda ts: abs(ts),
             "neg": lambda ts: -ts,
+            MASKED: lambda ts: ts * np.nan,
         }
 
         self._regex_transformers: dict[str, Callable[[Any], MapperFuncType]] = {
@@ -77,6 +86,28 @@ class FeatureRegistry:
                 return factory(*search.groups())
 
         return None
+
+    def localize(self, specifier: str, location: str) -> str:
+        """
+        Add the location to a location-independent feature: tt -> tt_bern, tt_fc_log -> tt_bern_fc_log.
+
+        Features can also be from the next location upstream: temp_upstream -> temp_thun (for bern). If there is none,
+        it's a feature with the same components but only missing values: temp_upstream -> temp_thun_masked (for thun).
+        """
+        base, *suffixes = specifier.split("_")
+        if location not in self._supported_locations:
+            raise ValueError(f"Unknown location '{location}'")
+        if used := self._supported_locations.intersection(suffixes):
+            raise ValueError(f"'{specifier}' is not location-independent, it already contains '{used.pop()}'")
+
+        if suffixes and suffixes[0] == UPSTREAM:
+            suffixes = suffixes[1:]
+            if upstream := get_upstream(location):
+                location = upstream
+            else:
+                suffixes.append(MASKED)
+
+        return "_".join([base, location, *suffixes])
 
     def create_feature(self, specifier: str):
         splits = specifier.split("_")

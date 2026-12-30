@@ -169,11 +169,8 @@ def get_model_min_len(model: GlobalForecastingModel):
     if isinstance(model, RNNModel):
         return model.training_length
 
-    # for now this seems to work, but I think it would actually need to be something like below, right??
-    return abs(model.extreme_lags[0] or 0)
-    # return max(abs(model.extreme_lags[0] or 0), abs(model.extreme_lags[2] or 0), abs(model.extreme_lags[4] or 0)) + max(
-    #     model.extreme_lags[1] or 0, model.extreme_lags[3] or 0, model.extreme_lags[5] or 0
-    # )
+    # also includes the output chunk, otherwise there wouldn't be a single complete training sample
+    return max(abs(model.extreme_lags[0] or 0), model.min_train_series_length)
 
 
 def assert_no_past_cov_leak(model: ForecastingModel, horizon: int):

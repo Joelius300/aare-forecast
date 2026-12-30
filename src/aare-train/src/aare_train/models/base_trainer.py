@@ -1,6 +1,6 @@
 import os
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, ClassVar, Literal, cast, overload
 
@@ -26,7 +26,7 @@ from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.evaluation.evaluation import evaluate_model, filter_months
 from aare_train.evaluation.probabilistic import get_prob_metrics, get_quantile_columns
 from aare_train.features.registry import FEATURES
-from aare_train.fetching.feature_identifiers import FeatureIdentifiers
+from aare_train.fetching.feature_identifiers import FeatureIdentifiers, features_by_location
 from aare_train.fetching.feature_set import FeatureSet
 from aare_train.normalization import get_scalers
 from aare_train.params import Params
@@ -48,9 +48,17 @@ class BaseTrainer(ABC):
         features: FeatureIdentifiers,
         sources: Mapping[str, DataSource],
         as_of: datetime | None = None,
+        locations: Sequence[str] | None = None,
     ):
+        """
+        :param locations: Locations to train on if the features are location-independent (temp instead of temp_bern).
+        """
         self.has_past_features = bool(features.get("past"))
+        if locations and len(locations) > 1:
+            raise NotImplementedError("Only supports a single location")
 
+        all_features = features
+        features = next(iter(features_by_location(features, locations).values()))
         ds = FeatureSet(
             targets=FEATURES.get_many(features["targets"]),
             future=FEATURES.get_many(features.get("future")),
@@ -80,6 +88,8 @@ class BaseTrainer(ABC):
             "features_future": features.get("future", []),
             "features_past": features.get("past", []),
         }
+        if locations:
+            self.hparams_general |= {"locations": locations, "features_original": all_features}
 
     @staticmethod
     def _prefix_dict(vals: Mapping[str, Any], prefix: str):

@@ -3,6 +3,7 @@ from darts import TimeSeries
 from pandas import DataFrame
 from typing_extensions import override
 
+from aare.constants import LOC_BERN_SMN
 from aare.data_source import MEASURED_THEN_FORECAST, Input
 from aare.field_request import FieldRequest
 from aare_train.darts_utils import to_ts
@@ -26,8 +27,9 @@ class Wind(Feature):
         df = remove_outliers(df, 0, 360, col=self.dir_field.name)
         df = remove_outliers(df, 0, 99999, col=self.mag_field.name)
 
-        # really weird constant dd_bern before a gap in January 2009
-        remove_period(df, "01.01.2009T12:00:00Z", "06.01.2009T00:00:00Z", self.dir_field.name)
+        if self.dir_field.location == LOC_BERN_SMN:
+            # really weird constant dd_bern before a gap in January 2009
+            remove_period(df, "01.01.2009T12:00:00Z", "06.01.2009T00:00:00Z", self.dir_field.name)
 
         df = interpolate_continuous(
             df,

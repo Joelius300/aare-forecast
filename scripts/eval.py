@@ -3,9 +3,13 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 
+from darts.models.forecasting.forecasting_model import GlobalForecastingModel
+
+from aare_train.compat.types import DataTransformers
 from aare_train.evaluation.evaluation import evaluate_model, filter_months, store_results
 from aare_train.evaluation.probabilistic import get_prob_metrics, get_quantile_columns
 from aare_train.features.registry import FEATURES
+from aare_train.fetching.feature_identifiers import FeatureIdentifiers, features_by_location
 from aare_train.fetching.feature_set import FeatureSet
 from aare_train.fetching.training_sources import build_training_sources
 from aare_train.params import read_params
@@ -37,6 +41,7 @@ class EvalArgs:
     tz: str
     forecast_archive: str | None
     as_of: datetime | None
+    locations: list[str] | None
 
 
 def parse_args():
@@ -48,12 +53,22 @@ def parse_args():
       uv run scripts/eval.py nowcasting_temp-dev
 
       uv run scripts/eval.py nowcasting_temp-1.3 --stride 1 --test
+
+      # how well does a model that was only trained on bern work for thun?
+      uv run scripts/eval.py CHRONOS2-dev --locations thun
 """,
     )
 
     parser.add_argument(
         "model",
         help="Model including name and version, e.g. nowcasting_temp-dev",
+    )
+    parser.add_argument(
+        "--locations",
+        nargs="+",
+        default=None,
+        help="Locations to evaluate, will take the ones the model was trained on if not specified. The results are stored "
+        + "per location (e.g. LR-dev-bern). Only for models with location-independent features.",
     )
     parser.add_argument(
         "--stride",
@@ -146,16 +161,21 @@ def parse_args():
         tz,
         args.forecast_archive,
         args.as_of.astimezone() if args.as_of else None,
+        args.locations,
     )
 
 
-def main():
-    args = parse_args()
-    meta, model, scalers = load_model(name=args.model_name, version=args.model_version)
+def evaluate_location(
+    args: EvalArgs,
+    name: str,
+    features: FeatureIdentifiers,
+    model: GlobalForecastingModel,
+    scalers: DataTransformers | None,
+):
     fs = FeatureSet(
-        FEATURES.get_many(meta["features"]["targets"]),
-        past=FEATURES.get_many(meta["features"].get("past")),
-        future=FEATURES.get_many(meta["features"].get("future")),
+        FEATURES.get_many(features["targets"]),
+        past=FEATURES.get_many(features.get("past")),
+        future=FEATURES.get_many(features.get("future")),
         sources=build_training_sources(args.forecast_archive),
         as_of=args.as_of,
         split_params=params["split"],  # todo remove, see below
@@ -182,9 +202,8 @@ def main():
         get_raw=True,
     )
 
-    name_full = (args.model_name + MODEL_NAME_SEP + args.model_version) if args.model_version else args.model_name
     test_data_disclaimer = " (ON TEST DATA)" if args.use_test else ""
-    print(f"Evaluation of {name_full}{test_data_disclaimer}:")
+    print(f"Evaluation of {name}{test_data_disclaimer}:")
     print(metrics)  # could also use fancy tools to make a table etc. but eh
     if get_quantile_columns(raw_metrics):
         prob_metrics = get_prob_metrics(filter_months(raw_metrics, args.season))
@@ -194,9 +213,21 @@ def main():
         return
 
     if args.suffix:
-        name_full += f"-{args.suffix}"
+        name += f"-{args.suffix}"
 
-    store_results(name_full, metrics, raw_metrics, samples, override=args.override or args.model_version == "dev")
+    store_results(name, metrics, raw_metrics, samples, override=args.override or args.model_version == "dev")
+
+
+def main():
+    args = parse_args()
+    meta, model, scalers = load_model(name=args.model_name, version=args.model_version)
+    if args.locations and not meta.get("locations"):
+        raise ValueError("The features of this model contain their location, so it can't be evaluated on other ones")
+
+    name = (args.model_name + MODEL_NAME_SEP + args.model_version) if args.model_version else args.model_name
+    for location, features in features_by_location(meta["features"], args.locations or meta.get("locations")).items():
+        name_full = f"{name}-{location}" if location else name
+        evaluate_location(args, name_full, features, model, scalers)
 
 
 if __name__ == "__main__":

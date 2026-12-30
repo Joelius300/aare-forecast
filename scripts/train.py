@@ -35,6 +35,7 @@ class TrainArgs:
     mlflow: bool
     forecast_archive: str | None
     as_of: datetime | None
+    locations: Sequence[str] | None
 
 
 def parse_args():
@@ -58,6 +59,9 @@ def parse_args():
       # Train TSMixer on past measurements and archived forecasts instead of assuming perfect forecasts
       uv run scripts/train.py tsmixer --targets temp_bern --past tt_bern_meas --future tt_bern_fc \\
         --forecast-archive data/meteotest.parquet --hparams output_chunk_length=96
+
+      # Use location-independent features, including the water temperature of the next location upstream (thun)
+      uv run scripts/train.py chronos2 --locations bern --targets temp --past temp_upstream --future tt ss
             """,
     )
 
@@ -71,6 +75,12 @@ def parse_args():
         nargs="+",
         required=True,
         help="Target features (e.g., temp_bern)",
+    )
+    parser.add_argument(
+        "--locations",
+        nargs="+",
+        help="Locations to train on (e.g., bern). The features must not contain a location then (e.g., temp, "
+        + "temp_upstream).",
     )
     parser.add_argument(
         "--future",
@@ -145,6 +155,7 @@ def parse_args():
         args.mlflow,
         args.forecast_archive,
         args.as_of.astimezone() if args.as_of else None,
+        args.locations,
     )
 
 
@@ -181,7 +192,9 @@ def main():
     with mlflow.start_run(log_system_metrics=True) as run:
         mlflow.log_dict(read_params(ensure_dvc=True), "params.yaml")  # pyright: ignore[reportArgumentType]
 
-        trainer = trainer_cls(params, features, build_training_sources(args.forecast_archive), args.as_of)
+        trainer = trainer_cls(
+            params, features, build_training_sources(args.forecast_archive), args.as_of, args.locations
+        )
         mlflow.log_params(trainer.hparams_general)
 
         model = trainer.build_model(**hparams)
@@ -192,7 +205,9 @@ def main():
         else:
             logger.info("Training completed without evaluation")
 
-        save_model(model_name, model_version, model, features, scalers, run.info, hparams, args.override)
+        save_model(
+            model_name, model_version, model, features, scalers, run.info, hparams, args.override, args.locations
+        )
 
 
 if __name__ == "__main__":

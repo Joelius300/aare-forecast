@@ -39,8 +39,9 @@ class Chronos2Trainer(BaseTrainer):
         features: FeatureIdentifiers,
         sources: Mapping[str, DataSource],
         as_of: datetime | None = None,
+        locations: Sequence[str] | None = None,
     ):
-        super().__init__(params, features, sources, as_of)
+        super().__init__(params, features, sources, as_of, locations)
         self._hub_model_name = params["chronos2"]["hub_model_name"]
         self._train_stride = 1
         self._is_finetuning = False
@@ -65,6 +66,7 @@ class Chronos2Trainer(BaseTrainer):
         val_check_interval: float = 0.25,
         early_stopping_patience: int = 4,
         precision: str = "bf16-mixed",
+        seed: int = RANDOM_SEED,
         quantiles: Sequence[float] | None = DEFAULT_QUANTILES,
         model_name: str = "Chronos2",
         pl_trainer_kwargs: dict[str, Any] | None = None,
@@ -77,6 +79,7 @@ class Chronos2Trainer(BaseTrainer):
           encoder blocks, 'none' = zero-shot.
         :param accumulate_grad_batches: Multiplies the effective batch size without needing more GPU memory.
         :param train_stride: Hours between training samples. Should be coprime with 24 so that all hours are used.
+        :param seed: Order of the training samples and dropout, to see how much the results vary between trainings.
         :param val_check_interval: Validate after this fraction of an epoch, because it overfits quickly.
         """
         patterns: dict[FinetuneType, bool | dict[str, list[str]]] = {
@@ -98,7 +101,7 @@ class Chronos2Trainer(BaseTrainer):
             "n_epochs": max_n_epochs,
             "optimizer_cls": torch.optim.AdamW,
             "optimizer_kwargs": dict(lr=lr, weight_decay=weight_decay),
-            "random_state": RANDOM_SEED,
+            "random_state": seed,
         }
         self.log_params_prefix(
             hparams_model

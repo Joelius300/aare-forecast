@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.23.6"
+__generated_with = "0.26.1"
 app = marimo.App(width="medium", app_title="10min nowcasting baselines")
 
 
@@ -15,9 +15,8 @@ def _(mo):
     - **SNAIVE (1 day)**: value at the same time yesterday
     - **MEAN (7 days)**: mean of the last 7 days
 
-    Same validation period, season filter and metrics (MAE, RMSE) as the 1h evaluation. MADPD is left out because a daily peak doesn't make sense within 8 hours. The stride is also 23, but in 10min steps.
+    Same validation period, season filter and metrics (MAE, RMSE) as the 1h evaluation. MADPD is left out because a daily peak doesn't make sense within 8 hours.
     """)
-    return
 
 
 @app.cell
@@ -87,7 +86,7 @@ def _(pd, read_params):
     tz = params["general"]["timezone"]
     season = params["general"]["season_start"], params["general"]["season_end"]
     val_period = params["split"]["val_split"], params["split"]["test_split"]
-    stride = params["validation"]["stride"]  # in steps; 23 is also coprime with 144, so all times of day are covered
+    stride = 5  # ensure every part of the hour is started at once (hour = 6 * 10min parts)
 
     FREQ = pd.Timedelta("10min")
     HOUR = pd.Timedelta("1h") // FREQ  # steps per hour
@@ -120,7 +119,6 @@ def _(mo):
     - **Diff threshold (1.0 °C)**: dropped, it's tuned to 1h. Even legit 10min diffs are far smaller, so it would never trigger.
     - **Interpolation**: only gaps < 1h, linear. `first_1h` hides those gaps, but at 10min they'd cut the data into tiny pieces. The bounds in `params.yaml` are in steps, so 3 would mean 30min instead of 3h.
     """)
-    return
 
 
 @app.cell
@@ -193,7 +191,6 @@ def _(clean, field, in_range, mo, pd, raw, val):
         selection=None,
         label=f"{len(val)} slices without gaps",
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -205,7 +202,6 @@ def _(mo):
 
     Everything up to *Summer days* uses the season filter (`season_start` - `season_end`, so April - September).
     """)
-    return
 
 
 @app.cell
@@ -273,7 +269,6 @@ def _(metrics, mo, pd, season_runs):
             ),
         ]
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -281,9 +276,8 @@ def _(mo):
     mo.md(r"""
     ### Metrics by horizon
 
-    What the metrics would be if the forecast stopped after 1h, 2h, ..., 8h (like `scripts/eval.py --horizon`).
+    What the metrics would be if the forecast stopped after 1h, 2h, ..., 8h (like `scripts/eval.py --horizon`). Cumulative, so at 4h it's <= 4, while lead time would be exactly == 4.
     """)
-    return
 
 
 @app.cell
@@ -336,11 +330,11 @@ def _(METRICS, by_horizon, colors, mo, px):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### Error by lead time
+    ### Error by lead time / lag
 
     Error of each individual 10min step (not cumulative). Mean over all forecasts, so outliers have more weight than in the medians above.
+    In other notebooks, I sometimes used "lag" for this non-cumulative lead time evaluation.
     """)
-    return
 
 
 @app.cell
@@ -364,13 +358,12 @@ def _(by_lead, colors, px):
         facet_col="metric",
         color_discrete_map=colors,
         labels={"lead": "Lead time [h]", "error": "Error [°C]", "model": "Model"},
-        title="Error by lead time",
+        title="Error by lead time / lag",
     )
     _fig.update_yaxes(rangemode="tozero")
     _fig.for_each_annotation(lambda a: a.update(text=a.text.removeprefix("metric=")))
     _fig.update_layout(hovermode="x unified")
     _fig
-    return
 
 
 @app.cell(hide_code=True)
@@ -384,7 +377,6 @@ def _(by_lead, mo):
     SNAIVE overtakes LOCF **{_crossing}** (in the medians above, LOCF stays ahead for the full 8h). SNAIVE and MEAN barely depend on the lead time.
     """
     ).callout("info")
-    return
 
 
 @app.cell(hide_code=True)
@@ -404,7 +396,6 @@ def _(in_season, mo, models, quantile_line_chart):
         )
 
     mo.ui.tabs({name: _chart(name) for name in models})
-    return
 
 
 @app.cell(hide_code=True)
@@ -427,7 +418,6 @@ def _(in_season, mo, models, px):
             mo.ui.tabs({name: _heatmap(name) for name in models}),
         ]
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -441,7 +431,6 @@ def _(mo, samples):
         return _fig
 
     mo.vstack([mo.md("### Sample forecasts"), mo.ui.tabs({name: _plot(name) for name in samples})])
-    return
 
 
 @app.cell(hide_code=True)
@@ -454,7 +443,6 @@ def _(mo):
     - **Daytime target**: only predicted values between 12:00 and 20:00, no matter when the forecast was made. Same as the hour filter in `reports/model-eval.py`.
     - **Daytime run**: only forecasts made between 12:00 and 20:00, with all of their 8 hours (so up to 04:00).
     """)
-    return
 
 
 @app.cell
@@ -508,7 +496,6 @@ def _(mo, scope_metrics):
             ),
         ]
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -521,7 +508,6 @@ def _(get_metrics_by_horizon, mo, plot_by_horizon, scopes):
             for scope in ("Daytime target", "Daytime run")
         ]
     )
-    return
 
 
 @app.cell
@@ -558,7 +544,6 @@ def _(colors, mo, px, scope_by_lead):
         return _fig
 
     mo.vstack([_plot("MAE"), _plot("Bias")])
-    return
 
 
 @app.cell(hide_code=True)
@@ -570,7 +555,6 @@ def _(mo, scope_by_lead):
         return f"- **{scope}**: {_mae['LOCF'].loc[1.0]:.3f} °C after 1h, {_mae['LOCF'].iloc[-1]:.3f} °C after 8h, SNAIVE overtakes {_crossing}"
 
     mo.md("Mean MAE of LOCF:\n\n" + "\n".join(_describe(s) for s in scope_by_lead["scope"].unique())).callout("info")
-    return
 
 
 @app.cell(hide_code=True)
@@ -580,7 +564,6 @@ def _(mo):
 
     The most dangerous one is `FeatureSet`: a 10min feature is silently returned as 1h.
     """)
-    return
 
 
 @app.cell
@@ -600,7 +583,6 @@ def _(
 
     _targets, _, _ = FeatureSet(WaterTemp10Min(), sources=build_training_sources()).get("2022-07-01", "2022-07-08")
     print(f"requested: {field.freq}, got: {_targets[0].freq_str}")
-    return
 
 
 @app.cell(hide_code=True)
@@ -634,7 +616,6 @@ def _(mo):
     | `reports/model-eval.py` | lag calculated in full hours |
     | `wrappers/timesfm.py` | `freq="h"` |
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -660,7 +641,15 @@ def _(mo):
     6. Evaluate both models and the blend on the same `run_ts` and target. Nowcasts are only useful if they beat LOCF in the first hours.
     7. Ingestion delay (~8min for hydro) is almost one full step at 10min. This evaluation ignores it, so real lead times are up to one step longer.
     """)
-    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## Trend correction as alternative
+
+    Since adding a model that can forecast 10min requires quite a few things, maybe trend correction is the way to go (as I first intended). Check notebook 32.
+    """)
 
 
 @app.cell(hide_code=True)

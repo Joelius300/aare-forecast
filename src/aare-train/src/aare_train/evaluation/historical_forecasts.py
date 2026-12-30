@@ -7,9 +7,9 @@ from darts import TimeSeries
 from darts.models.forecasting.forecasting_model import ForecastingModel
 from darts.models.forecasting.foundation_model import FoundationModel
 from darts.models.forecasting.global_baseline_models import _GlobalNaiveModel
-from darts.utils.likelihood_models.torch import QuantileRegression
 
 from aare_train.compat.types import DataTransformers
+from aare_train.darts_utils import predicts_quantiles
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +91,7 @@ def _historical_forecasts_parallel(
             raise ValueError(f"When passing {name} as a list, it must have the same number of entries as val")
 
     # directly get the quantiles if possible instead of sampling from them, which is only an approximation
-    predict_quantiles = isinstance(getattr(model, "likelihood", None), QuantileRegression)
+    predict_quantiles = predicts_quantiles(model)
     actual_num_samples = num_samples if model.supports_probabilistic_prediction and not predict_quantiles else 1
 
     if not parallel:

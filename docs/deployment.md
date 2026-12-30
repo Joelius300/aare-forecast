@@ -25,6 +25,12 @@ just deploy-api v0.2.0
 just upload-model nowcasting_temp-1.0
 ```
 
+### Adding a city
+
+The health endpoint of the API fails if there are no recent temperature forecasts for one of its cities, so first deploy a
+model that supports the city and wait for a run, only then deploy the API. To limit the cities of the API, e.g. when going
+back to a model that only supports Bern, set `ORAKU_AVAILABLE_CITIES` to a json list (`["bern"]`).
+
 ## Executing dokku commands
 
 Either open an interactive shell/prompt with

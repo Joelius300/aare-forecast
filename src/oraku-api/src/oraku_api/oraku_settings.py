@@ -18,7 +18,7 @@ class OrakuSettings(BaseSettings):
     maximum_horizon: int = 48
     maximum_forecast_age: str = "1d"
     timezone: str = "Europe/Zurich"
-    available_cities: list[str] = ["bern"]
+    available_cities: list[str] = ["bern", "thun"]
     default_city: str = "bern"
     loki_url: str = ""
     loki_password: str = ""
@@ -32,6 +32,9 @@ class OrakuSettings(BaseSettings):
     def validate_settings(self):
         if self.default_horizon > self.maximum_horizon:
             raise ValueError("default_horizon cannot be larger than maximum_horizon")
+
+        if self.default_city not in self.available_cities:
+            raise ValueError("default_city must be one of the available_cities")
 
         if self.cache_tolerance_sec >= self.expected_interval_sec:
             raise ValueError("Cache tolerance must be considerable smaller than the expected update interval")

@@ -1,4 +1,5 @@
 import logging
+import re
 from collections.abc import Sequence
 from typing import cast, overload
 
@@ -7,6 +8,7 @@ import numpy as np
 import pandas as pd
 from darts import TimeSeries
 from darts.models.forecasting.forecasting_model import ForecastingModel, GlobalForecastingModel
+from darts.utils.likelihood_models.torch import QuantileRegression
 from darts.utils.missing_values import extract_subseries
 from darts.utils.ts_utils import retain_period_common_to_all
 
@@ -200,3 +202,25 @@ def split_on_gaps(series: TimeSeries) -> list[TimeSeries]:
         return []  # no complete timestamp at all, strip can't deal with that
 
     return extract_subseries(series.strip(how="any"), mode="any")
+
+
+def predicts_quantiles(model: ForecastingModel) -> bool:
+    """Whether the model can directly forecast quantiles (predict_likelihood_parameters) instead of sampling from them."""
+    return isinstance(getattr(model, "likelihood", None), QuantileRegression)
+
+
+def get_quantile_components(fc: TimeSeries) -> dict[float, str]:
+    """Get the components of a quantile forecast (e.g. temp_bern_q0.050) by quantile, empty for all other forecasts."""
+    matches = {str(c): re.search(r"_q(\d\.\d+)$", str(c)) for c in fc.components}
+    return {float(m.group(1)): c for c, m in matches.items() if m}
+
+
+def to_point_forecast(fc: TimeSeries) -> TimeSeries:
+    """Reduce a probabilistic forecast (quantiles or samples) to its median. Others are returned as is."""
+    if quantiles := get_quantile_components(fc):
+        if 0.5 not in quantiles:
+            raise ValueError("Cannot reduce a quantile forecast to a point forecast without the median (0.5)")
+        median = quantiles[0.5]
+        return fc[median].with_columns_renamed(median, median.rsplit("_q", maxsplit=1)[0])
+
+    return fc.median(axis=2) if fc.is_stochastic else fc

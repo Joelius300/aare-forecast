@@ -1,6 +1,6 @@
 # config for the inference service during development to avoid retyping args etc.
 # for deployment, these settings generally are set via env variables
 logging-level: DEBUG
-model-path: "data/models/LR-dev/LR-dev.json"
+model-path: "data/models/CHRONOS2-global/CHRONOS2-global.json"
 connection-string: "host=127.0.0.1 dbname=aare_oraku user=postgres password=password"
 loki-url: "http://localhost:3100"

@@ -7,6 +7,7 @@ from psycopg import sql
 from psycopg_pool import AsyncConnectionPool
 
 from aare_timescale.timescale_table import TimescaleTable
+from aare_train.fetching.feature_identifiers import FeatureIdentifiers
 from aare_train.storage.metadata import AareModel
 from oraku_forecast.args import CliArgs
 
@@ -64,21 +65,19 @@ class ForecastMetaTable(TimescaleTable):
         self,
         run_ts: datetime,
         model_meta: AareModel,
+        features: Sequence[FeatureIdentifiers],
         config_args: CliArgs,
         service_version: str,
         starting_status: str = "started",
     ):
-        """Store initial information on the run. It should later be updated when the run is finished/crashed."""
+        """
+        Store initial information on the run. It should later be updated when the run is finished/crashed.
+        Takes the features (including their location, i.e. temp_bern) of every location the model makes a forecast for.
+        """
 
-        def _get_features(cov_type: Literal["past", "future"]):
-            # for some reason pycharm is much worse at understanding typings than pyright
-            # noinspection PyTypedDict
-            features = model_meta["features"].get(cov_type)
-            if not features:
-                return None
-
-            # noinspection PyTypeChecker
-            return ",".join(features)  # pyright: ignore[reportAny]
+        def _get_features(feature_type: Literal["targets", "past", "future"]):
+            names = dict.fromkeys(name for loc_features in features for name in loc_features.get(feature_type) or [])
+            return ",".join(names) or None
 
         # later also add num_samples
         meta = {
@@ -91,7 +90,7 @@ class ForecastMetaTable(TimescaleTable):
             "mlflow_run_name": model_meta["origin"]["mlflow"]["run_name"],
             "mlflow_exp_id": model_meta["origin"]["mlflow"]["exp_id"],
             "mlflow_run_id": model_meta["origin"]["mlflow"]["run_id"],
-            "features_targets": ",".join(model_meta["features"]["targets"]),
+            "features_targets": _get_features("targets"),
             "features_past": _get_features("past"),
             "features_future": _get_features("future"),
             "error": None,

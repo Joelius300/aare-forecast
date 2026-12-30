@@ -5,7 +5,7 @@ CREATE TABLE forecast_temp_error (
     err         float NOT NULL,
     location    text NOT NULL,
 
-    PRIMARY KEY (run_ts, time)
+    PRIMARY KEY (run_ts, location, time)  -- same as forecast_temp
 );
 
 -- as hypertable
@@ -14,7 +14,8 @@ SELECT create_hypertable(
     'time'
 );
 
--- create function to join data and put it into forecast_temp_error table
+-- create function to join data and put it into forecast_temp_error table.
+-- includes all locations that have forecasts and measurements in mirror_hydro (see ORAKU_FIELDS of influx2pg).
 CREATE OR REPLACE PROCEDURE refresh_forecast_temp_error(job_id INT DEFAULT NULL, config JSONB DEFAULT NULL)
 LANGUAGE plpgsql
 AS $$
@@ -26,6 +27,10 @@ BEGIN
         (config->>'lookback')::interval,
         interval '2 days'
     );
+
+    -- updating errors in compressed chunks decompresses them, by default limited to 100k rows per transaction. with multiple
+    -- locations, even the scheduled job gets close to that. only applies to this transaction.
+    SET LOCAL timescaledb.max_tuples_decompressed_per_dml_transaction = 0;
 
     INSERT INTO forecast_temp_error (
         run_ts,
@@ -42,10 +47,9 @@ BEGIN
     INNER JOIN mirror_hydro a
         ON f.time = a.time
        AND f.location = a.location
-    WHERE a.location = 'BERN'  -- to support more locations, add location to the primary key of forecast_temp_error
-      AND a.temperature IS NOT NULL
+    WHERE a.temperature IS NOT NULL
       AND f.time >= now() - lookback
-    ON CONFLICT (run_ts, time)
+    ON CONFLICT (run_ts, location, time)
     DO UPDATE SET
         err = EXCLUDED.err;
 END;
@@ -75,9 +79,10 @@ ALTER TABLE forecast_temp_error SET (
 
 SELECT add_compression_policy('forecast_temp_error', compress_after => INTERVAL '1 day');
 
--- 5. Query it like so
+-- 5. Query it like so. Always filter or group by location, otherwise the errors of all locations are mixed.
 
 SELECT
+    location,
     time_bucket(
         '1 week',
         time,
@@ -87,12 +92,12 @@ SELECT
     percentile_cont(0.8) within group (order by err) as "err_p80",
     percentile_cont(0.95) within group (order by err) as "err_p95"
 FROM (
-    SELECT time, err
+    SELECT time, location, err
     FROM forecast_temp_error
-    WHERE run_ts - time <= interval '36 hours'
+    WHERE time - run_ts <= interval '36 hours'
 )
-GROUP BY bucket
-ORDER BY bucket DESC;
+GROUP BY location, bucket
+ORDER BY location, bucket DESC;
 
 -- TODO continuous aggregates, something like this. Beware, this requires the timescale-db toolkit extension, which
 -- is only available in the timescaledb-ha image and I'm too scared to try and upgrade the db right now.
@@ -102,6 +107,7 @@ ORDER BY bucket DESC;
 CREATE MATERIALIZED VIEW forecast_temp_error_daily
 WITH (timescaledb.continuous) AS
 SELECT
+    location,
     time_bucket(
         '1 day',
         time,
@@ -112,12 +118,13 @@ SELECT
 
     percentile_agg(err) AS err_percentiles
 FROM forecast_temp_error
-GROUP BY bucket;
+GROUP BY location, bucket;
 
 -- Weekly aggregate stacked on daily. Can also do another one for monthly.
 CREATE MATERIALIZED VIEW forecast_temp_error_weekly
 WITH (timescaledb.continuous) AS
 SELECT
+    location,
     time_bucket(
         '1 week',
         bucket,
@@ -128,5 +135,5 @@ SELECT
 
     rollup(err_percentiles) AS err_percentiles
 FROM forecast_temp_error_daily
-GROUP BY bucket;
+GROUP BY location, bucket;
 

@@ -2,7 +2,8 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 
 class GeneralParams(TypedDict):
-    target: str
+    target: str  # location-independent
+    locations: list[str]
     frequency: str  # this is used everywhere and integrated so tightly, that it cannot simply be changed
     forecast_horizon: int
     timezone: str

@@ -3,25 +3,36 @@ stages:
     cmd: uv run scripts/establish_baselines.py
     params:
       - general.forecast_horizon
+      - general.locations
       - split.val_split
       - split.test_split
       - validation.stride
       - validation.min_lookback_hours
     outs:
       - data/forecast_samples/LOCF.pkl
+      - data/forecast_samples/LOCF-thun.pkl
       - data/forecast_samples/SNAIVE.pkl
+      - data/forecast_samples/SNAIVE-thun.pkl
       - data/forecast_samples/MEAN.pkl
+      - data/forecast_samples/MEAN-thun.pkl
       - data/metrics/raw/LOCF.parquet
+      - data/metrics/raw/LOCF-thun.parquet
       - data/metrics/raw/SNAIVE.parquet
+      - data/metrics/raw/SNAIVE-thun.parquet
       - data/metrics/raw/MEAN.parquet
+      - data/metrics/raw/MEAN-thun.parquet
     metrics:
       - data/metrics/LOCF.json
+      - data/metrics/LOCF-thun.json
       - data/metrics/SNAIVE.json
+      - data/metrics/SNAIVE-thun.json
       - data/metrics/MEAN.json
+      - data/metrics/MEAN-thun.json
   timesfm-baseline:
     cmd: uv run --no-project --python 3.11 scripts/timesfm_baseline.py
     params:
       - general.forecast_horizon
+      - general.locations
       - split.val_split
       - split.test_split
       - validation.stride
@@ -29,13 +40,17 @@ stages:
       - timesfm.version
     outs:
       - data/forecast_samples/TIMESFM.pkl
+      - data/forecast_samples/TIMESFM-thun.pkl
       - data/metrics/raw/TIMESFM.parquet
+      - data/metrics/raw/TIMESFM-thun.parquet
     metrics:
       - data/metrics/TIMESFM.json
+      - data/metrics/TIMESFM-thun.json
   chronos2-baseline:
     cmd: uv run scripts/chronos2_baseline.py
     params:
       - general.forecast_horizon
+      - general.locations
       - split.val_split
       - split.test_split
       - validation.stride
@@ -44,9 +59,12 @@ stages:
       - chronos2.input_chunk_length
     outs:
       - data/forecast_samples/CHRONOS2.pkl
+      - data/forecast_samples/CHRONOS2-thun.pkl
       - data/metrics/raw/CHRONOS2.parquet
+      - data/metrics/raw/CHRONOS2-thun.parquet
     metrics:
       - data/metrics/CHRONOS2.json
+      - data/metrics/CHRONOS2-thun.json
   train-eval-model:
     cmd: uv run scripts/train.py lr --targets temp_bern
       --future tt_bern tt_bern_log tt_bern_cube tt_bern_sqrt tt_bern_ma3

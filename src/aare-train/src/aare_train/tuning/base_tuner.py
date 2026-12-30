@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 import mlflow
@@ -20,12 +20,21 @@ ModelType = TorchForecastingModel | SKLearnModel
 
 class BaseTuner(ABC):
     def __init__(
-        self, model_name: str, params: Params, features: FeatureIdentifiers, sources: Mapping[str, DataSource]
+        self,
+        model_name: str,
+        params: Params,
+        features: FeatureIdentifiers,
+        sources: Mapping[str, DataSource],
+        locations: Sequence[str] | None = None,
     ):
+        """
+        :param locations: Locations to train on, if the features are location-independent. Optimizes the mean over all.
+        """
         self.model_name = model_name
         self.params = params
         self.features = features
         self.sources = sources
+        self.locations = locations
         self.current_run: ActiveRun | None = None
         self._trainer: BaseTrainer | None = None  # lazily created
 

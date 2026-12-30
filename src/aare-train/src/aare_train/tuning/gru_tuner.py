@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from optuna import Trial
 from typing_extensions import override
@@ -20,14 +20,15 @@ class GRUTuner(BaseTuner):
         sources: Mapping[str, DataSource],
         batch_size: int,
         max_n_epochs: int,
+        locations: Sequence[str] | None = None,
     ):
-        super().__init__(model_name, params, features, sources)
+        super().__init__(model_name, params, features, sources, locations)
         self.batch_size = batch_size
         self.max_n_epochs = max_n_epochs
 
     @override
     def create_trainer(self):
-        return GRUTrainer(self.params, self.features, self.sources)
+        return GRUTrainer(self.params, self.features, self.sources, locations=self.locations)
 
     @override
     def get_model(self, trial: Trial) -> ModelType:

@@ -16,43 +16,82 @@ stages:
     params:
       params.yaml:
         general.forecast_horizon: 96
+        general.locations:
+        - bern
+        - thun
         split.test_split: '2023-02-01'
         split.val_split: '2019-02-01'
         validation.min_lookback_hours: 24
         validation.stride: 23
     outs:
+    - path: data/forecast_samples/LOCF-thun.pkl
+      hash: md5
+      md5: 6eaf2d0fd715ab8ac14a892a19b34738
+      size: 10861
     - path: data/forecast_samples/LOCF.pkl
       hash: md5
       md5: 209297acdfad4b57f80389bddd42858f
       size: 10814
+    - path: data/forecast_samples/MEAN-thun.pkl
+      hash: md5
+      md5: a5a1d70584204bc546fbac536986c0ce
+      size: 16048
     - path: data/forecast_samples/MEAN.pkl
       hash: md5
-      md5: 5a2d53593624cb6af24a319d584de243
+      md5: 2c6e78498e280d0f7d0385564d99a844
       size: 16048
+    - path: data/forecast_samples/SNAIVE-thun.pkl
+      hash: md5
+      md5: 00339681fd4900728d479a211b56cfdb
+      size: 10811
     - path: data/forecast_samples/SNAIVE.pkl
       hash: md5
       md5: d719efe33a9457e3de974ae39947e937
       size: 10811
+    - path: data/metrics/LOCF-thun.json
+      hash: md5
+      md5: ac6393e84d5f8bb896ce9fd66b32d051
+      size: 179
     - path: data/metrics/LOCF.json
       hash: md5
       md5: 6b0420d606be3af83fc8783ccac37f1f
       size: 176
+    - path: data/metrics/MEAN-thun.json
+      hash: md5
+      md5: 89c670f1967a8ac736bfe4645d406851
+      size: 178
     - path: data/metrics/MEAN.json
       hash: md5
-      md5: 86b3c83295fdfe0a7888dbc994352639
+      md5: da784523685924e880f8da9ad4279f8e
+      size: 179
+    - path: data/metrics/SNAIVE-thun.json
+      hash: md5
+      md5: f023b316c8edd44d2476ce3976e1e171
       size: 178
     - path: data/metrics/SNAIVE.json
       hash: md5
       md5: 370d715ae74a595359336dad5d872f38
       size: 180
+    - path: data/metrics/raw/LOCF-thun.parquet
+      hash: md5
+      md5: e7f61e57ea74bb198d2899acc38bdb60
+      size: 757980
     - path: data/metrics/raw/LOCF.parquet
       hash: md5
       md5: 3c6fa2d358e0d760218080a01ec73442
       size: 878666
+    - path: data/metrics/raw/MEAN-thun.parquet
+      hash: md5
+      md5: 18f01d441a7d1220e840701f633217a8
+      size: 998210
     - path: data/metrics/raw/MEAN.parquet
       hash: md5
-      md5: c03ff5df20c27dfd1c4e33d07c68b898
-      size: 1243691
+      md5: a365cc21c8741c78bc9d4c2e4d9f3ca3
+      size: 1249419
+    - path: data/metrics/raw/SNAIVE-thun.parquet
+      hash: md5
+      md5: 0b9528b8ebf2f3d8a570ec8b777c2a7b
+      size: 826795
     - path: data/metrics/raw/SNAIVE.parquet
       hash: md5
       md5: c8b217e5c8eed4a80ff727fc49fda28b
@@ -62,20 +101,35 @@ stages:
     params:
       params.yaml:
         general.forecast_horizon: 96
+        general.locations:
+        - bern
+        - thun
         split.test_split: '2023-02-01'
         split.val_split: '2019-02-01'
         timesfm.version: 200m
         validation.min_lookback_hours: 24
         validation.stride: 23
     outs:
+    - path: data/forecast_samples/TIMESFM-thun.pkl
+      hash: md5
+      md5: 6943eb47ae5a479b27feae71a1e45411
+      size: 28583
     - path: data/forecast_samples/TIMESFM.pkl
       hash: md5
       md5: b6c59c8476e89efbfd9a9e2926dfdca6
       size: 28583
+    - path: data/metrics/TIMESFM-thun.json
+      hash: md5
+      md5: cbbd0cd3a87040f52b76b325a9e47a59
+      size: 180
     - path: data/metrics/TIMESFM.json
       hash: md5
       md5: d243607a743a43c325a973d6b180344d
       size: 178
+    - path: data/metrics/raw/TIMESFM-thun.parquet
+      hash: md5
+      md5: 4187fd961d651baef6aa3e7a4298658d
+      size: 2035122
     - path: data/metrics/raw/TIMESFM.parquet
       hash: md5
       md5: b2d01cbf83c1f248d806b8bb0bf3494b
@@ -105,19 +159,34 @@ stages:
         chronos2.hub_model_name: amazon/chronos-2
         chronos2.input_chunk_length: 512
         general.forecast_horizon: 96
+        general.locations:
+        - bern
+        - thun
         split.test_split: '2023-02-01'
         split.val_split: '2019-02-01'
         validation.min_lookback_hours: 24
         validation.stride: 23
     outs:
+    - path: data/forecast_samples/CHRONOS2-thun.pkl
+      hash: md5
+      md5: c0b340caeaa065dd2901f3915ca70c0a
+      size: 28385
     - path: data/forecast_samples/CHRONOS2.pkl
       hash: md5
       md5: 31dcaa36afe4548c28dd179e96d8e4ee
       size: 28385
+    - path: data/metrics/CHRONOS2-thun.json
+      hash: md5
+      md5: 73d8faa6b30ec68ba503b17da1bc6885
+      size: 180
     - path: data/metrics/CHRONOS2.json
       hash: md5
       md5: fb0f69b6307fbf0b26ddce9fd69df7ec
       size: 180
+    - path: data/metrics/raw/CHRONOS2-thun.parquet
+      hash: md5
+      md5: 902d7e82ffba3569efd8bae7c631f130
+      size: 2032428
     - path: data/metrics/raw/CHRONOS2.parquet
       hash: md5
       md5: 98baf50006b0889e44ad6895e18fecc3

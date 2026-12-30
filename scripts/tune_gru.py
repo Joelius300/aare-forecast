@@ -1,3 +1,4 @@
+import argparse
 import logging
 
 import matplotlib.pyplot as plt
@@ -18,18 +19,30 @@ from aare_train.tuning.gru_tuner import GRUTuner
 logger = logging.getLogger(__name__)
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Tune the hyperparameters of the GRU")
+    parser.add_argument(
+        "--locations",
+        nargs="+",
+        default=["bern"],
+        help="Locations to train on, optimizes the mean over all of them. Every combination has its own study.",
+    )
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
     params = read_params()
 
     # TODO allow tuning features somehow (optuna or feature elimination)
     features: FeatureIdentifiers = {
-        "targets": ["temp_bern"],
+        "targets": ["temp"],
         "future": [
-            "tt_bern",
-            "ss_bern",
-            "rr_bern",
-            "rh_bern",
-            "wind_bern",
+            "tt",
+            "ss",
+            "rr",
+            "rh",
+            "wind",
         ],
     }
 
@@ -38,9 +51,9 @@ def main():
     max_n_epochs = 200
 
     model_name = "GRU"
-    run_name = "tune-gru"
+    run_name = f"tune-gru-{'-'.join(args.locations)}"
 
-    tuner = GRUTuner(model_name, params, features, build_training_sources(), batch_size, max_n_epochs)
+    tuner = GRUTuner(model_name, params, features, build_training_sources(), batch_size, max_n_epochs, args.locations)
 
     study = optuna.create_study(
         study_name=run_name,

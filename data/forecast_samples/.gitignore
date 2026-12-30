@@ -15,3 +15,8 @@
 /nowcasting_temp-1.2-test.pkl
 /nowcasting_temp-1.0.pkl
 /CHRONOS2.pkl
+/LOCF-thun.pkl
+/SNAIVE-thun.pkl
+/MEAN-thun.pkl
+/TIMESFM-thun.pkl
+/CHRONOS2-thun.pkl

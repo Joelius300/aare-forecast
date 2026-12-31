@@ -2,10 +2,10 @@ from typing import override
 
 from psycopg_pool import AsyncConnectionPool
 
-from aare_timescale.timescale_table import TimescaleTable
+from aare_timescale.archive_table import ArchiveTable
 
 
-class MeteotestTable(TimescaleTable):
+class MeteotestTable(ArchiveTable):
     def __init__(self, connection_pool: AsyncConnectionPool):
         super().__init__(
             connection_pool,
@@ -19,7 +19,7 @@ class MeteotestTable(TimescaleTable):
     async def ensure_table_exists(self):
         async with self.connection_pool.connection() as conn:
             await conn.execute(
-                # run_ts identifies the run, will be FK to metadata table
+                # run_ts is when we first got this forecast, see forecast_sources for which one was used by which run
                 """
                 CREATE TABLE IF NOT EXISTS meteotest
                 (

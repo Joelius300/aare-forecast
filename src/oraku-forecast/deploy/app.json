@@ -2,19 +2,7 @@
   "cron": [
     {
       "command": "python /app/src/oraku-forecast/main.py",
-      "schedule": "1 * * * *"
-    },
-    {
-      "command": "python /app/src/oraku-forecast/main.py",
-      "schedule": "9 * * * *"
-    },
-    {
-      "command": "python /app/src/oraku-forecast/main.py",
-      "schedule": "16 * * * *"
-    },
-    {
-      "command": "python /app/src/oraku-forecast/main.py",
-      "schedule": "46 * * * *"
+      "schedule": "1-59/5 * * * *"
     }
   ]
 }

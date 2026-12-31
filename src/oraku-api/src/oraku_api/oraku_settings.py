@@ -22,9 +22,11 @@ class OrakuSettings(BaseSettings):
     default_city: str = "bern"
     loki_url: str = ""
     loki_password: str = ""
-    expected_interval_sec: int = 15 * 60
+    expected_interval_sec: int = (
+        5 * 60
+    )  # interval of the forecast service, but it only makes a forecast if there is new data
     cache_tolerance_sec: int = 60
-    unhealthy_age_sec: int = 35 * 60
+    unhealthy_age_sec: int = 75 * 60  # there is new data multiple times per hour, but it can be late
 
     model_config = SettingsConfigDict(env_prefix="oraku_", env_file=".env")
 

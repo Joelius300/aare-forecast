@@ -16,15 +16,17 @@ from darts import TimeSeries
 from darts.dataprocessing import Pipeline
 from darts.dataprocessing.transformers import InvertibleDataTransformer
 from darts.models.forecasting.forecasting_model import GlobalForecastingModel
-from psycopg_pool import AsyncConnectionPool
 
 from aare.data_source import DataSource
+from aare.field_request import FieldRequest
 from aare.locations import METEOTEST_LOCATIONS
 from aare.pd_utils import join_many
 from aare_influx.remote_existenz_store import RemoteExistenzStore
 from aare_logging.logging import setup_logging
 from aare_timescale.forecasts import get_quantile_col_name
+from aare_timescale.archive_table import ArchiveTable
 from aare_timescale.postgres import init_db_pool
+from aare_timescale.run_sources_table import RunSourcesTable, SourceStates, find_updates
 from aare_timescale.timescale_table import TimescaleTable
 from aare_train.compat.types import DataTransformers
 from aare_train.darts_utils import predicts_quantiles, to_point_forecast, to_quantile_forecasts
@@ -33,9 +35,14 @@ from aare_train.fetching.feature_identifiers import FeatureIdentifiers, features
 from aare_train.fetching.inputs import assert_sources_wired
 from aare_train.params import set_params_file
 from aare_train.storage.metadata import AareModel
-from aare_train.storage.model import get_required_sources, load_model
+from aare_train.storage.model import get_required_sources, load_model_from_meta, load_model_meta
 from oraku_forecast.args import CliArgs, parse_cli_args
-from oraku_forecast.data.compile_data import get_forecast_source_locations, get_inference_data, scale_inference_data
+from oraku_forecast.data.compile_data import (
+    get_forecast_source_locations,
+    get_inference_data,
+    get_measured_fields,
+    scale_inference_data,
+)
 from oraku_forecast.data.forecast_table_source import ForecastTableSource
 from oraku_forecast.data.inference_data import InferenceData
 from oraku_forecast.data.sources import build_inference_sources
@@ -51,6 +58,9 @@ logger = logging.getLogger(__name__)
 # forecast providers, e.g. for the flow (bafu) and the lake temperature (alplakes), another layer of routing must be implemented.
 FORECAST_SOURCE_NAME = "meteotest"
 """External source (and its table) that provides the forecasts used as model inputs."""
+
+RUN_SOURCES_TABLE_NAME = "forecast_sources"
+"""Table with the state of all upstream sources for every forecast run."""
 
 FeaturesByLocation = Mapping[str | None, FeatureIdentifiers]
 """Features per location to forecast. The key is None if the model is for a single location and doesn't specify it."""
@@ -82,11 +92,10 @@ async def main_unwrapped(args: CliArgs):
         simulation = True
         logger.info("Simulating runs using existing external (=covariate) data.")
 
-    # load model and all required accessories into memory
-    model_meta, model, scalers = load_model(args.model_path)
+    # only load the metadata for now, the model itself isn't needed if there's nothing to forecast
+    model_meta = load_model_meta(args.model_path)
     # set params file for read_params to the one that was used when training the model
     set_params_file(model_meta["params_path"])
-    logger.info(f"Loaded model, scalers and params from '{args.model_path}'")
 
     # one model can forecast multiple locations. from here on, the features always contain their location (temp_bern).
     features = features_by_location(model_meta["features"], model_meta.get("locations"))
@@ -102,28 +111,45 @@ async def main_unwrapped(args: CliArgs):
         )
         assert_sources_wired(needed_sources, build_inference_sources(measured, forecast_source, now))
 
-        # initialize metadata store on db if not in a simulation. could be extended to log simulation metadata too.
-        metadata_table = ForecastMetaTable(conn_pool) if not simulation else None
-        if metadata_table is not None:
-            await metadata_table.ensure_table_exists()
-
         if not simulation:
             run_ts = now
-            # insert partial run metadata record
-            if metadata_table is not None:
-                await metadata_table.insert_metadata(run_ts, model_meta, list(features.values()), args, __version__)
+            metadata_table = ForecastMetaTable(conn_pool)
+            await metadata_table.ensure_table_exists()
+            run_sources_table = RunSourcesTable(conn_pool, RUN_SOURCES_TABLE_NAME)
+            await run_sources_table.ensure_table_exists()
+
+            # the service runs much more often than the upstream sources are updated, so only continue if anything is new
+            states = await fetch_source_states(
+                SourceRegistry.configure_sources(conn_pool), measured, list(features.values()), run_ts
+            )
+            last_run_ts = await metadata_table.get_last_finished(model_meta, args, __version__)
+            last_states = await run_sources_table.select_states(last_run_ts) if last_run_ts else {}
+            # everything new is already stored at this point, but only what the model uses can lead to a different forecast
+            used = get_used_sources(list(features.values()))
+            updates = [key for key in find_updates(states, last_states) if key in used]
+            if not updates and not args.force:
+                logger.info(f"No relevant updates since the last run ({last_run_ts}), finished in {_since(now)}")
+                return
+
+            logger.info(f"Relevant updates since the last run ({last_run_ts}): {_format_updates(updates) or 'none'}")
+
+            model, scalers = load_model_from_meta(model_meta)
+            logger.info(f"Loaded model and scalers from '{args.model_path}'")
+
+            # insert partial run metadata record and what the run is based on
+            await metadata_table.insert_metadata(run_ts, model_meta, list(features.values()), args, __version__)
+            await run_sources_table.insert_states(run_ts, states)
 
             # create forecast and catch errors (should not raise)
             forecast, error, status = await forecast_once(
                 args,
-                conn_pool,
                 model,
                 features,
                 run_ts,
                 scalers,
                 measured,
                 forecast_source,
-                simulation,
+                available_forecasts={loc for source, loc in states if source == FORECAST_SOURCE_NAME},
             )
 
             # persist forecast if successful (for at least one location)
@@ -136,8 +162,7 @@ async def main_unwrapped(args: CliArgs):
 
             # complete run metadata with finish time and success status
             finished_at = datetime.now(UTC)
-            if metadata_table is not None:
-                await metadata_table.update_metadata(run_ts, status, error, finished_at)
+            await metadata_table.update_metadata(run_ts, status, error, finished_at)
         else:
             # note on simulation:
             # - as shown in notebooks 23, simulation with the same input data is largely accurate with minor precision loss (<0.000001°C)
@@ -147,19 +172,20 @@ async def main_unwrapped(args: CliArgs):
             from tqdm import tqdm
 
             assert args.simulate_runts, "simulation without simulated run_ts??"
+            model, scalers = load_model_from_meta(model_meta)
+            logger.info(f"Loaded model and scalers from '{args.model_path}'")
             forecasts: list[pd.DataFrame] = []
             for run_ts in tqdm(args.simulate_runts, desc="Simulating runs"):
                 # only uses already stored forecasts of external sources
                 forecast, error, _ = await forecast_once(
                     args,
-                    conn_pool,
                     model,
                     features,
                     run_ts,
                     scalers,
                     measured,
                     forecast_source,
-                    simulation,
+                    available_forecasts=None,
                 )
                 if forecast is not None:
                     forecasts.append(forecast)
@@ -175,22 +201,31 @@ async def main_unwrapped(args: CliArgs):
             # persist to a single parquet file
             persist_forecast_file(now, forecast, model_meta, args.simulation_file)
 
-    logger.info(f"Finished run in {datetime.now(UTC) - now} (+ {now - import_start_ts} imports)")
+    logger.info(f"Finished run in {_since(now)}")
+
+
+def _since(start: datetime) -> str:
+    return f"{datetime.now(UTC) - start} (+ {start - import_start_ts} imports)"
+
+
+def _format_updates(updates: Sequence[tuple[str, str]]) -> str:
+    return ", ".join(f"{source}@{location}" for source, location in updates)
 
 
 async def forecast_once(
     args: CliArgs,
-    conn_pool: AsyncConnectionPool,
     model: GlobalForecastingModel,
     features: FeaturesByLocation,
     run_ts: datetime,
     scalers: DataTransformers | None,
     measured: DataSource,
     forecast_source: DataSource,
-    simulation: bool,
+    available_forecasts: set[str] | None,
 ) -> tuple[pd.DataFrame | None, str | None, str]:
     """
-    Make a forecast for every location. If some of them fail, the others are still returned.
+    Make a forecast for every location. If some of them fail, the others are still returned. available_forecasts are the
+    locations (as named by the source) whose current weather forecast could be fetched, or None for a simulation, which
+    only uses what is already stored and was available at run_ts.
 
     Returns the forecast with a column per location (e.g. temp_bern) and quantile (e.g. temp_bern_q25), the errors and the
     status, which is one of
@@ -201,22 +236,13 @@ async def forecast_once(
     # only catches errors during fetching and forecasting, mostly because fetching has external factors.
     # issues with the database or loading the model will only be visible in the app/container logs.
     # the errors here are intended to be stored in the model run metadata.
-    archived: Mapping[str, set[str]] | None = None
-    if not simulation:
-        try:
-            # always fetch and archive every external source, regardless of what the model needs
-            archived = await archive_external_data(SourceRegistry.configure_sources(conn_pool), run_ts)
-        except Exception as e:
-            logger.exception("Couldn't fetch and archive the external data.")
-            return None, str(e), "failure"
-
     forecasts: list[pd.DataFrame] = []
     errors: list[str] = []
     for location, loc_features in features.items():
         try:
-            # ensure all forecast sources that the model needs for forecasting this location were pulled and archived
-            if archived is not None:
-                assert_forecasts_archived(loc_features, archived[FORECAST_SOURCE_NAME])
+            # ensure all forecast sources that the model needs for forecasting this location could be fetched
+            if available_forecasts is not None:
+                assert_forecasts_available(loc_features, available_forecasts)
 
             # calculate forecast with loaded model
             forecasts.append(
@@ -230,7 +256,7 @@ async def forecast_once(
                     args.quantiles,
                     measured,
                     forecast_source,
-                    simulation,
+                    simulation=available_forecasts is None,
                 )
             )
         except Exception as e:
@@ -248,10 +274,12 @@ async def forecast_once(
     return forecast, error, "partial" if errors else "success"
 
 
-def assert_forecasts_archived(features: FeatureIdentifiers, archived_locations: set[str]):
-    """Raise if a required forecast wasn't stored in this run, it would silently fall back to one of an earlier run."""
+def assert_forecasts_available(features: FeatureIdentifiers, available_locations: set[str]):
+    """Raise if a required forecast couldn't be fetched, it would silently use the stored one that might be outdated."""
     missing = {
-        loc for loc in get_forecast_source_locations(features) if METEOTEST_LOCATIONS.get(loc) not in archived_locations
+        loc
+        for loc in get_forecast_source_locations(features)
+        if METEOTEST_LOCATIONS.get(loc) not in available_locations
     }
     if missing:
         raise ValueError(
@@ -284,19 +312,41 @@ async def make_forecast(
     return predict(model, data, scalers.get("series") if scalers else None, horizon, num_samples, quantiles)
 
 
-async def archive_external_data(sources: Sources, run_ts: datetime) -> dict[str, set[str]]:
+def get_used_sources(features: Sequence[FeatureIdentifiers]) -> set[tuple[str, str]]:
     """
-    Pull from all registered external sources and persist their data in the database in the intermediate format.
-    Returns the stored locations (as named by the source) of every source, none if it failed.
+    Get the (source, location) of everything the model uses, named like in the source states. Measurements are separate
+    for every variable. Weather forecasts are not, but in practice all variables of a location change at the same time.
     """
-    # fetching external sources and persisting them can all be done concurrently, await all together
+    used: set[tuple[str, str]] = set()
+    for loc_features in features:
+        used |= {_get_state_key(field) for field in get_measured_fields(loc_features)}
+        used |= {
+            (FORECAST_SOURCE_NAME, METEOTEST_LOCATIONS[loc])
+            for loc in get_forecast_source_locations(loc_features)
+            if loc in METEOTEST_LOCATIONS  # otherwise the forecast will fail with a helpful error
+        }
+
+    return used
+
+
+async def fetch_source_states(
+    sources: Sources, measured: RemoteExistenzStore, features: Sequence[FeatureIdentifiers], run_ts: datetime
+) -> SourceStates:
+    """
+    Get the current state of all upstream sources: external sources are always fetched, regardless of what the model needs,
+    and everything that changed is persisted in the database in the intermediate format. For influx, only check the time
+    of the latest measurements needed by the model. Sources and locations that couldn't be fetched are missing.
+    """
+    fields = [field for loc_features in features for field in get_measured_fields(loc_features)]
+    # fetching sources and persisting them can all be done concurrently, await all together
     results = await asyncio.gather(
         *(_fetch_and_store_external(source_name, **source, run_ts=run_ts) for source_name, source in sources.items()),
+        _fetch_measurement_states(measured, fields, run_ts),
         return_exceptions=True,
     )
 
-    archived: dict[str, set[str]] = {}
-    for source_name, result in zip(sources, results):
+    states: dict[tuple[str, str], datetime] = {}
+    for source_name, result in zip([*sources, "influx"], results, strict=True):
         if isinstance(result, BaseException):
             if isinstance(result, BaseExceptionGroup):  # TaskGroup wraps error(s) in exception group
                 error = f"{result}: {' | '.join(str(e) for e in result.exceptions)}"
@@ -304,17 +354,33 @@ async def archive_external_data(sources: Sources, run_ts: datetime) -> dict[str,
                 error = str(result)
 
             logger.error(f"Could not fetch and store '{source_name}': {error}", exc_info=result)
-            archived[source_name] = set()
         else:
-            archived[source_name] = result
+            states |= result
 
-    return archived
+    return states
+
+
+async def _fetch_measurement_states(
+    measured: RemoteExistenzStore, fields: Sequence[FieldRequest], now: datetime
+) -> dict[tuple[str, str], datetime]:
+    """Get the time of the latest measurement for every field."""
+    latest = await asyncio.to_thread(measured.latest_times, fields, now)
+    if missing := set(fields) - latest.keys():
+        logger.warning(f"No recent measurements for {', '.join(sorted(map(str, missing)))}")
+
+    return {_get_state_key(field): time for field, time in latest.items()}
+
+
+def _get_state_key(field: FieldRequest) -> tuple[str, str]:
+    """Get (source, location) of a measured field."""
+    # the aggregation is part of the name because it determines which measurements are relevant
+    return f"{field.measurement}/{field.field}:{field.agg_fn}_{field.freq}", field.location
 
 
 async def _fetch_and_store_external(
-    name: str, source: ExternalSource, table: TimescaleTable, run_ts: datetime
-) -> set[str]:
-    """Fetch data and store it in the db. Returns the stored locations."""
+    name: str, source: ExternalSource, table: ArchiveTable, run_ts: datetime
+) -> dict[tuple[str, str], datetime]:
+    """Fetch data and store what changed in the db. Returns the current version of every fetched location."""
     async with asyncio.TaskGroup() as tg:  # similar to asyncio.gather, just nicer syntax for this use-case
         fetch_task = tg.create_task(source.fetch())  # fetch from external source
         tg.create_task(table.ensure_table_exists())  # create table if needed (without waiting for fetch task)
@@ -332,12 +398,9 @@ async def _fetch_and_store_external(
     # IIRC you could use asyncio.eager_task_factory for a "hot task" like behavior.
 
     logger.debug(f"Fetched {len(df)} rows from {name}")
-    df["run_ts"] = run_ts
+    versions = await table.insert_changed(df, run_ts)
 
-    await table.insert(df)
-    logger.debug(f"Inserted {len(df)} rows into {table.table_name}")
-
-    return {str(loc) for loc in df["location"].unique()}
+    return {(name, location): version for location, version in versions.items()}
 
 
 def predict(

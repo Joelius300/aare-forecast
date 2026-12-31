@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Literal, override
+from typing import Literal, cast, override
 
 import pandas as pd
 from psycopg import sql
@@ -98,6 +98,30 @@ class ForecastMetaTable(TimescaleTable):
         }
 
         await self.insert(pd.DataFrame([meta]))
+
+    async def get_last_finished(self, model_meta: AareModel, config_args: CliArgs, service_version: str):
+        """
+        Get the run_ts of the last run that made a forecast using the same model, horizon and version of the service.
+        Runs that failed or crashed don't count, but ones with missing locations do.
+        """
+        async with self.connection_pool.connection() as conn:
+            cursor = await conn.execute(
+                sql.SQL(
+                    """
+                SELECT max(run_ts) FROM {table}
+                WHERE status IN ('success', 'partial') AND mlflow_run_id = %(mlflow_run_id)s
+                  AND horizon = %(horizon)s AND service_version = %(service_version)s
+                """
+                ).format(table=sql.Identifier(self.table_name)),
+                dict(
+                    mlflow_run_id=model_meta["origin"]["mlflow"]["run_id"],
+                    horizon=config_args.horizon,
+                    service_version=service_version,
+                ),
+            )
+            row = await cursor.fetchone()
+
+        return cast(datetime | None, row[0] if row else None)
 
     async def update_metadata(self, run_ts: datetime, status: str, error: str | None, finished_at: datetime):
         """

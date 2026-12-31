@@ -1,10 +1,12 @@
 import logging
+import warnings
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from typing import cast
 
 import pandas as pd
 from influxdb_client import InfluxDBClient  # pyright: ignore [reportPrivateImportUsage]
+from influxdb_client.client.warnings import MissingPivotFunction
 from typing_extensions import deprecated
 
 from aare.constants import TIME
@@ -13,6 +15,9 @@ from aare.field_request import FieldRequest
 from aare.pd_utils import join_many
 
 logger = logging.getLogger(__name__)
+
+# we know when to pivot, and latest_times doesn't need to
+warnings.simplefilter("ignore", MissingPivotFunction)
 
 # observed delays between a measurement and its appearance in influx, see notebook 25
 DEFAULT_INGESTION_DELAYS: IngestionDelays = {
@@ -64,6 +69,19 @@ def _normalize_period(period: Period) -> tuple[str, str]:
 
     assert isinstance(period, tuple) and len(period) == 2, "Invalid period format"
     return _normalize_date(period[0]), _normalize_date(period[1])
+
+
+def _latest_relevant(times: pd.Series, field: FieldRequest, now: datetime) -> pd.Timestamp:
+    """Get the latest of the measurement times that has an influence on the aggregated field, NaT if there is none."""
+    if field.agg_fn == "raw":
+        return times.max()
+
+    if field.agg_fn == "first":
+        # available as soon as the bucket starts, the rest of the bucket doesn't matter
+        return times.groupby(times.dt.floor(field.freq)).min().max()
+
+    # all others use the entire bucket. the current one isn't finished yet, so it's not used by anyone (see resample)
+    return times[times < pd.Timestamp(now).floor(field.freq)].max()
 
 
 class RemoteExistenzStore:
@@ -264,6 +282,39 @@ postProc = (tables=<-) =>
         query = self._build_fields_query(period, requests, as_of)
 
         return self._query(query, keep_loc=False, locations=None, fields=requests, return_empty=return_empty)
+
+    def latest_times(
+        self, fields: Iterable[FieldRequest], now: datetime, lookback: timedelta = timedelta(days=1)
+    ) -> dict[FieldRequest, datetime]:
+        """
+        Get the time of the latest measurement that has an influence on each of the (aggregated) fields, so you can tell
+        whether querying them again would return anything new. Measurements are assumed to be append-only.
+        Fields without any measurements within the lookback are omitted.
+        """
+        fields = list(dict.fromkeys(fields))
+        series = {(f.measurement, f.field, f.location) for f in fields}
+        conditions = " or ".join(
+            f'(r._measurement == "{measurement}" and r._field == "{field}" and r.loc == "{loc}")'
+            for measurement, field, loc in sorted(series)
+        )
+        result = self.query_raw(
+            f'from(bucket: "existenzApi")\n'
+            f"  |> range(start: {_normalize_date(now - lookback)}, stop: {_normalize_date(now)})\n"
+            f"  |> filter(fn: (r) => {conditions})\n"
+            f'  |> keep(columns: ["_time", "_measurement", "_field", "loc"])'
+        )
+        df = pd.concat(result) if isinstance(result, list) else result
+        if df.empty:
+            return {}
+
+        times = {key: group for key, group in df.groupby(["_measurement", "_field", "loc"])[TIME]}
+        latest = {
+            field: _latest_relevant(times[key], field, now)
+            for field in fields
+            if (key := (field.measurement, field.field, field.location)) in times
+        }
+
+        return {field: time.to_pydatetime() for field, time in latest.items() if not pd.isna(time)}
 
     def query_raw(self, query: str) -> pd.DataFrame | list[pd.DataFrame]:
         logger.debug("Executing Flux Query:\n{%s}", query)

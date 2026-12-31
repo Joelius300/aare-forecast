@@ -2,10 +2,10 @@ from typing import override
 
 from psycopg_pool import AsyncConnectionPool
 
-from aare_timescale.timescale_table import TimescaleTable
+from aare_timescale.archive_table import ArchiveTable
 
 
-class BafuFlowTable(TimescaleTable):
+class BafuFlowTable(ArchiveTable):
     def __init__(self, connection_pool: AsyncConnectionPool):
         super().__init__(
             connection_pool,

@@ -71,7 +71,7 @@ def parse_args():
         "--tables",
         help="Tables to sync",
         nargs="+",
-        default=("forecast_temp", "forecast_meta", "meteotest", "bafu_flow"),
+        default=("forecast_temp", "forecast_meta", "forecast_sources", "meteotest", "bafu_flow"),
     )
     parser.add_argument(
         "--since",

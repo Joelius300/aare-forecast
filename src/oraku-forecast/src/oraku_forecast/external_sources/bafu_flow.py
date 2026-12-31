@@ -92,7 +92,7 @@ class BafuFlowSource(ExternalSource):
         # we also estimate when the forecast was last updated by simply taking the first timestamp - a bit.
         # last_updated is therefore like run_ts, but not referencing the aare-oraku run, but the upstream forecast run.
         # for our own forecasts it's run_ts, for meteotest we don't care, but here we want it.
-        # the same flow forecast may be stored 24*4 times in the worst case, but I don't think we need to care lol.
+        # the same flow forecast is fetched many times, but only stored if it's different from the last one.
         df["last_updated"] = df["time"].min() - last_updated_delta
 
         return df

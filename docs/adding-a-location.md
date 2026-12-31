@@ -51,7 +51,7 @@ interpolation. Don't just copy the values from another city, look at the data fi
 
 ## 5. Test the service and API locally
 
-- [ ] Run `just forecast` and `just api`. Is `status` in `forecast_meta` `success`, and are there 96 rows for every city?
+- [ ] Run `just forecast --force` and `just api`. Is `status` in `forecast_meta` `success`, and are there 96 rows for every city?
 - [ ] Do the values fit the latest measurements, i.e. is there no jump at the start of the forecast?
 - [ ] Add it to `available_cities` in `oraku_settings.py`. The list is used for temperature **and** flow, and there is no BAFU flow forecast for Brienz (= must change that once Brienz is added).
 - [ ] Check `/health` and both forecast endpoints with `?city=xyz`.

@@ -23,7 +23,7 @@ from aare.locations import METEOTEST_LOCATIONS
 from aare.pd_utils import join_many
 from aare_influx.remote_existenz_store import RemoteExistenzStore
 from aare_logging.logging import setup_logging
-from aare_timescale.forecasts import get_quantile_column
+from aare_timescale.forecasts import get_quantile_col_name
 from aare_timescale.postgres import init_db_pool
 from aare_timescale.timescale_table import TimescaleTable
 from aare_train.compat.types import DataTransformers
@@ -378,7 +378,7 @@ def predict(
     # then add all the inverse transformed quantiles
     for q, fc in quantile_preds.items():
         df = _to_df(fc)
-        df.columns = [get_quantile_column(str(col), q) for col in df.columns]
+        df.columns = [get_quantile_col_name(str(col), q) for col in df.columns]
         dfs.append(df)
 
     # combine all transformed quantiles back into a single df

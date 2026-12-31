@@ -7,8 +7,8 @@ from psycopg import AsyncConnection, sql
 from aare_timescale.postgres import copy_to_df
 
 
-def get_quantile_column(name: str, quantile: float) -> str:
-    """Get the name of the column containing a quantile of a forecasted variable, e.g. temp_q25 for temp and 0.25."""
+def get_quantile_col_name(name: str, quantile: float) -> str:
+    """Get the name of the db column containing a quantile of a forecasted variable, e.g. temp_q25 for temp and 0.25."""
     return f"{name}_q{quantile * 100:g}"
 
 
@@ -31,7 +31,7 @@ async def select_forecasts(
     if isinstance(lookback, str):
         lookback = pd.to_timedelta(lookback).to_pytimedelta()
 
-    columns = [variable, *(get_quantile_column(variable, q) for q in quantiles)]
+    columns = [variable, *(get_quantile_col_name(variable, q) for q in quantiles)]
     # precision is up to 6 digits after decimal point, could use TRUNC or ROUND here to avoid but why ¯\_(ツ)_/¯
     query = sql.SQL("""select distinct on (time)
           run_ts,

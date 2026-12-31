@@ -25,7 +25,7 @@ from aare_train.evaluation.eval_forecast import EvalForecast
 from aare_train.evaluation.eval_metric import EvalMetric
 from aare_train.evaluation.forecast_samples import ForecastSamples
 from aare_train.evaluation.historical_forecasts import historical_forecasts
-from aare_train.evaluation.probabilistic import quantile_column
+from aare_train.evaluation.probabilistic import get_quantile_col_name_float
 from aare_train.paths import FORECAST_SAMPLES_FOLDER, METRICS_FOLDER
 
 logger = logging.getLogger(__name__)
@@ -306,7 +306,7 @@ def hf_to_table(
 
     hf_df = pd.DataFrame(pred, index=times.ravel(), columns=["pred"])
     if quantiles := get_quantile_components(hf[0]):
-        columns = [quantile_column(q) for q in quantiles]
+        columns = [get_quantile_col_name_float(q) for q in quantiles]
         hf_df[columns] = np.concat([fc[list(quantiles.values())].values() for fc in hf])
     hf_df = hf_df.reset_index(names="time")
     hf_df.insert(0, "run_ts", run_ts)  # add run_ts as first col

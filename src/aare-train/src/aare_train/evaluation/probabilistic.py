@@ -11,12 +11,16 @@ import pandas as pd
 QUANTILE_PREFIX = "q"
 
 
-def quantile_column(quantile: float) -> str:
+def get_quantile_col_name_float(quantile: float) -> str:
+    """
+    Get the name of the quantile column with the quantile staying as float to allow for parsing it back again.
+    Same as darts but without the trailing zeros. E.g. 'q0.05'
+    """
     return f"{QUANTILE_PREFIX}{quantile:g}"
 
 
 def get_quantile_columns(hf_df: pd.DataFrame) -> dict[float, str]:
-    """Get the quantile columns by their quantile in ascending order, empty if it's a point forecast."""
+    """Get the quantile columns from historical forecasts by their quantile in ascending order, empty if it's a point forecast."""
     quantiles: dict[float, str] = {}
     for col in hf_df.columns:
         try:

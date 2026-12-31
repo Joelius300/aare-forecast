@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from psycopg import AsyncConnection
 
-from aare_timescale.forecasts import get_quantile_column
+from aare_timescale.forecasts import get_quantile_col_name
 from oraku_api.client_caching import get_last_modified, response_still_fresh, set_client_caching
 from oraku_api.dba import fetch_forecast, fetch_model_info
 from oraku_api.dto import (
@@ -169,7 +169,7 @@ async def _get_forecast(
         set_client_caching(response, now, run_ts, latest_cache.expected_interval, latest_cache.tolerance)
 
     columns = {"time": "time", internal_var: "value"} | {
-        get_quantile_column(internal_var, q): get_quantile_column("value", q)
+        get_quantile_col_name(internal_var, q): get_quantile_col_name("value", q)
         for q in VARIABLE_QUANTILES.get(internal_var, ())
     }
     df = df[list(columns)].rename(columns=columns)

@@ -6,7 +6,7 @@ from psycopg import sql
 from psycopg_pool import AsyncConnectionPool
 
 from aare.locations import LOC_ALIAS
-from aare_timescale.forecasts import get_quantile_column
+from aare_timescale.forecasts import get_quantile_col_name
 from aare_timescale.timescale_table import TimescaleTable
 
 
@@ -21,7 +21,7 @@ class ForecastTable(TimescaleTable):
 
     def __init__(self, connection_pool: AsyncConnectionPool, variable: str, quantiles: Sequence[float]):
         self.variable: str = variable
-        self.quantile_columns: Sequence[str] = [get_quantile_column(variable, q) for q in quantiles]
+        self.quantile_columns: Sequence[str] = [get_quantile_col_name(variable, q) for q in quantiles]
         super().__init__(
             connection_pool,
             f"forecast_{variable}",
@@ -67,7 +67,7 @@ def forecast_to_long(forecast: pd.DataFrame, variable: str, quantiles: Sequence[
     """
     index_cols = ["run_ts", "time"]
     quantile_cols = {
-        get_quantile_column(str(col), q) for col in forecast.columns.difference(index_cols) for q in quantiles
+        get_quantile_col_name(str(col), q) for col in forecast.columns.difference(index_cols) for q in quantiles
     }
     targets = [str(col) for col in forecast.columns if col not in quantile_cols and col not in index_cols]
     locations = {target: target.removeprefix(f"{variable}_").upper() for target in targets}
@@ -79,7 +79,7 @@ def forecast_to_long(forecast: pd.DataFrame, variable: str, quantiles: Sequence[
     for target, location in locations.items():
         # column names of this target to the ones in the table, e.g. temp_bern_q25 -> temp_q25
         columns = {target: variable} | {
-            get_quantile_column(target, q): get_quantile_column(variable, q) for q in quantiles
+            get_quantile_col_name(target, q): get_quantile_col_name(variable, q) for q in quantiles
         }
         part = forecast.reindex(columns=[*index_cols, *columns]).rename(columns=columns)
         part.insert(len(index_cols), "location", location)

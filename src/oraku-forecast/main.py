@@ -7,7 +7,7 @@ import_start_ts = datetime.now(UTC)
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pandas as pd
@@ -23,10 +23,11 @@ from aare.locations import METEOTEST_LOCATIONS
 from aare.pd_utils import join_many
 from aare_influx.remote_existenz_store import RemoteExistenzStore
 from aare_logging.logging import setup_logging
+from aare_timescale.forecasts import get_quantile_column
 from aare_timescale.postgres import init_db_pool
 from aare_timescale.timescale_table import TimescaleTable
 from aare_train.compat.types import DataTransformers
-from aare_train.darts_utils import predicts_quantiles, to_point_forecast
+from aare_train.darts_utils import predicts_quantiles, to_point_forecast, to_quantile_forecasts
 from aare_train.features.water_temp import WaterTemp
 from aare_train.fetching.feature_identifiers import FeatureIdentifiers, features_by_location
 from aare_train.fetching.inputs import assert_sources_wired
@@ -128,7 +129,10 @@ async def main_unwrapped(args: CliArgs):
             # persist forecast if successful (for at least one location)
             if forecast is not None:
                 variable = WaterTemp.base_name()
-                await persist_forecast_db(forecast_to_long(forecast, variable), ForecastTable(conn_pool, variable))
+                await persist_forecast_db(
+                    forecast_to_long(forecast, variable, args.quantiles),
+                    ForecastTable(conn_pool, variable, args.quantiles),
+                )
 
             # complete run metadata with finish time and success status
             finished_at = datetime.now(UTC)
@@ -188,7 +192,8 @@ async def forecast_once(
     """
     Make a forecast for every location. If some of them fail, the others are still returned.
 
-    Returns the forecast with a column per location (e.g. temp_bern), the errors and the status, which is one of
+    Returns the forecast with a column per location (e.g. temp_bern) and quantile (e.g. temp_bern_q25), the errors and the
+    status, which is one of
     - success: got a forecast for all locations
     - partial: some locations failed, their columns are missing in the forecast
     - failure: all locations failed, there is no forecast
@@ -222,6 +227,7 @@ async def forecast_once(
                     scalers,
                     args.horizon,
                     args.num_samples,
+                    args.quantiles,
                     measured,
                     forecast_source,
                     simulation,
@@ -261,6 +267,7 @@ async def make_forecast(
     scalers: DataTransformers | None,
     horizon: int,
     num_samples: int,
+    quantiles: Sequence[float],
     measured: DataSource,
     forecast_source: DataSource,
     simulation: bool,
@@ -274,7 +281,7 @@ async def make_forecast(
     data = scale_inference_data(data, scalers)
 
     # actually make forecast with loaded model
-    return predict(model, data, scalers.get("series") if scalers else None, horizon, num_samples)
+    return predict(model, data, scalers.get("series") if scalers else None, horizon, num_samples, quantiles)
 
 
 async def archive_external_data(sources: Sources, run_ts: datetime) -> dict[str, set[str]]:
@@ -339,8 +346,12 @@ def predict(
     target_scaler: InvertibleDataTransformer | Pipeline | None,
     horizon: int,
     num_samples: int,
+    quantiles: Sequence[float],
 ) -> pd.DataFrame:
-    """Use the loaded model and fetched data to predict the future temperature."""
+    """
+    Use the loaded model and fetched data to predict the future temperature. Returns the median (e.g. temp_bern) and the
+    specified quantiles (e.g. temp_bern_q25). Quantiles that the model can't predict are omitted.
+    """
     args = dict(n=horizon, verbose=False)
     if predicts_quantiles(model):
         args["predict_likelihood_parameters"] = True
@@ -351,14 +362,25 @@ def predict(
     if not isinstance(pred, TimeSeries):
         raise TypeError(f"Model returned '{type(pred)}' instead of TimeSeries.")
 
-    pred = to_point_forecast(pred)  # we only store the median for now
+    quantile_preds = to_quantile_forecasts(pred, quantiles)
+    if missing := [q for q in quantiles if q not in quantile_preds]:
+        logger.warning(f"Model doesn't predict these quantiles, storing the forecast without them: {missing}")
 
-    if target_scaler:
-        assert isinstance(target_scaler, (InvertibleDataTransformer, Pipeline))
-        pred = target_scaler.inverse_transform(pred)
-        assert isinstance(pred, TimeSeries), "Not a TimeSeries anymore after inverse transform"
+    def _to_df(fc: TimeSeries) -> pd.DataFrame:
+        if target_scaler:
+            assert isinstance(target_scaler, (InvertibleDataTransformer, Pipeline))
+            fc = target_scaler.inverse_transform(fc)  # pyright: ignore[reportAssignmentType]
+            assert isinstance(fc, TimeSeries), "Not a TimeSeries anymore after inverse transform"
 
-    df = pred.to_dataframe().reset_index(names="time")
+        return fc.to_dataframe()
+
+    dfs = [_to_df(to_point_forecast(pred))]
+    for q, fc in quantile_preds.items():
+        df = _to_df(fc)
+        df.columns = [get_quantile_column(str(col), q) for col in df.columns]
+        dfs.append(df)
+
+    df = pd.concat(dfs, axis=1).reset_index(names="time")
     if df.isna().any(axis=None):
         raise ValueError("Model returned missing values")
 

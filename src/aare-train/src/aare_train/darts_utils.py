@@ -213,7 +213,24 @@ def to_point_forecast(fc: TimeSeries) -> TimeSeries:
     if quantiles := get_quantile_components(fc):
         if 0.5 not in quantiles:
             raise ValueError("Cannot reduce a quantile forecast to a point forecast without the median (0.5)")
-        median = quantiles[0.5]
-        return fc[median].with_columns_renamed(median, median.rsplit("_q", maxsplit=1)[0])
+        return _select_quantile_component(fc, quantiles[0.5])
 
     return fc.median(axis=2) if fc.is_stochastic else fc
+
+
+def to_quantile_forecasts(fc: TimeSeries, quantiles: Sequence[float]) -> dict[float, TimeSeries]:
+    """
+    Split a probabilistic forecast (quantiles or samples) into a separate series per requested quantile. They have the
+    same component name as the point forecast (e.g. temp_bern), so they can be inverse transformed with the same scaler.
+    Quantiles that the forecast doesn't contain are omitted, so it's empty for point forecasts.
+    """
+    if fc.is_stochastic:
+        fc = fc.quantile(list(quantiles))
+
+    components = get_quantile_components(fc)
+    return {q: _select_quantile_component(fc, components[q]) for q in quantiles if q in components}
+
+
+def _select_quantile_component(fc: TimeSeries, component: str) -> TimeSeries:
+    """Select a single quantile and remove it from the component name, e.g. temp_bern_q0.050 -> temp_bern."""
+    return fc[component].with_columns_renamed(component, component.rsplit("_q", maxsplit=1)[0])

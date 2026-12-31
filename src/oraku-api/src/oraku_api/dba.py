@@ -9,6 +9,7 @@ from aare.locations import LOC_ALIAS
 from aare_timescale.forecasts import select_forecasts
 from aare_timescale.postgres import copy_to_df
 from oraku_api.dto import ModelInfo
+from oraku_api.variables import VARIABLE_QUANTILES
 
 
 async def _fetch_flow_forecast(
@@ -67,7 +68,7 @@ async def fetch_forecast(
     #  - it's also used as cache key, but that shouldn't matter since my simple tests show that the values are all
     #    the same when last_updated is the same (duh, but you never know, the length is also inconsistent).
     if variable == "temp":
-        df = await select_forecasts(conn, variable, from_, max_age, horizon, city)
+        df = await select_forecasts(conn, variable, from_, max_age, horizon, city, VARIABLE_QUANTILES[variable])
     elif variable == "flow":
         df = await _fetch_flow_forecast(conn, from_, max_age, horizon, city)
     else:

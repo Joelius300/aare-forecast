@@ -31,6 +31,11 @@ The health endpoint of the API fails if there are no recent temperature forecast
 model that supports the city and wait for a run, only then deploy the API. To limit the cities of the API, e.g. when going
 back to a model that only supports Bern, set `ORAKU_AVAILABLE_CITIES` to a json list (`["bern"]`).
 
+### Adding a quantile
+
+The forecast service adds a (nullable) column to `forecast_temp` for every quantile in `ORAKU_QUANTILES` when it stores a
+forecast. The API fails if a column it selects doesn't exist, so deploy the forecast service first and wait for a run.
+
 ## Executing dokku commands
 
 Either open an interactive shell/prompt with

@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from psycopg import AsyncConnection
 
+from aare_timescale.forecasts import get_quantile_column
 from oraku_api.client_caching import get_last_modified, response_still_fresh, set_client_caching
 from oraku_api.dba import fetch_forecast, fetch_model_info
 from oraku_api.dto import (
@@ -18,7 +19,7 @@ from oraku_api.dto import (
 from oraku_api.oraku_settings import CityEnum, OrakuSettings, settings
 from oraku_api.routers.dependencies import get_caches, get_settings, open_db
 from oraku_api.server_caching import CachesType
-from oraku_api.variables import VARIABLES_EXT2INT
+from oraku_api.variables import VARIABLE_QUANTILES, VARIABLES_EXT2INT
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +34,14 @@ API_DESC = (
     f"time ('from') and {settings.maximum_forecast_age} before that (maximum_forecast_age). "
     f"If no forecast was made in that timeframe, an empty response is returned where 'last_updated' is null."
 )
+API_DESC_QUANTILES = (
+    "\n\n'value' is the median of the forecast. The other values are quantiles that show how uncertain it is: 50% of the "
+    "measurements are expected to be between 'value_q25' and 'value_q75', and 80% between 'value_q10' and 'value_q90'. "
+    "They are null for forecasts that were made without quantiles, e.g. older ones."
+)
 API_DESC_FLOW = (
     "Almost the same as the temperature forecast (/forecast/temperature) with a few important differences. "
+    "There are no quantiles, only 'value'. "
     "These forecasts are NOT made by the Aare Oraku, instead they come from "
     "[FOEN/BAFU flood forecasts](https://www.bafu.admin.ch/en/hydrological-forecasts-and-warnings) and are intended "
     "to keep the population safe in case of floods and to aid with planning for power plants and similar. "
@@ -123,7 +130,10 @@ async def _get_forecast(
     if run_ts is None:
         # instead of an error, return an empty response.
         return ForecastPayload(
-            data=ForecastColumnData() if format == ForecastDataFormat.COLUMN else ForecastRowData.empty(),
+            # explicitly set because unset fields (= quantiles) are omitted for flow
+            data=ForecastColumnData(time=[], value=[])
+            if format == ForecastDataFormat.COLUMN
+            else ForecastRowData.empty(),
             metadata=ForecastMetadata(
                 variable=variable,
                 city=city,
@@ -158,7 +168,12 @@ async def _get_forecast(
         # TODO improve client caching to handle irregular, schedule-based updates instead of fixed interval
         set_client_caching(response, now, run_ts, latest_cache.expected_interval, latest_cache.tolerance)
 
-    df = df[["time", internal_var]].rename(columns={internal_var: "value"})
+    columns = {"time": "time", internal_var: "value"} | {
+        get_quantile_column(internal_var, q): get_quantile_column("value", q)
+        for q in VARIABLE_QUANTILES.get(internal_var, ())
+    }
+    df = df[list(columns)].rename(columns=columns)
+    df = df.astype(object).replace({float("nan"): None})  # NaN (= no quantiles stored) is not valid in json
 
     return ForecastPayload(
         data=ForecastColumnData.model_validate(df.to_dict(orient="list"))
@@ -174,7 +189,7 @@ async def _get_forecast(
     )
 
 
-@router.get("/forecast/temperature", description=API_DESC, response_model=ForecastPayload)
+@router.get("/forecast/temperature", description=API_DESC + API_DESC_QUANTILES, response_model=ForecastPayload)
 async def get_temperature_forecasts(
     conn: Annotated[AsyncConnection, Depends(open_db)],
     settings: Annotated[OrakuSettings, Depends(get_settings)],
@@ -204,7 +219,12 @@ async def get_temperature_forecasts(
     )
 
 
-@router.get("/forecast/flow", description=API_DESC_FLOW, response_model=ForecastPayload)
+@router.get(
+    "/forecast/flow",
+    description=API_DESC_FLOW,
+    response_model=ForecastPayload,
+    response_model_exclude_unset=True,  # flow has no quantiles
+)
 async def get_flow_forecasts(
     conn: Annotated[AsyncConnection, Depends(open_db)],
     settings: Annotated[OrakuSettings, Depends(get_settings)],

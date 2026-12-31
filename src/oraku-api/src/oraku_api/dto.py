@@ -27,11 +27,23 @@ class ForecastMetadata(BaseModel):
 class ForecastSingleRow(BaseModel):
     time: datetime
     value: float
+    """Median if the forecast has quantiles."""
+    # quantiles are null if they weren't stored for that forecast, and omitted for variables without quantiles (flow)
+    value_q10: float | None = None
+    value_q25: float | None = None
+    value_q75: float | None = None
+    value_q90: float | None = None
 
 
 class ForecastColumnData(BaseModel):
     time: list[datetime] = []
     value: list[float] = []
+    """Median if the forecast has quantiles."""
+    # same as in ForecastSingleRow
+    value_q10: list[float | None] = []
+    value_q25: list[float | None] = []
+    value_q75: list[float | None] = []
+    value_q90: list[float | None] = []
 
 
 class ForecastRowData(RootModel[list[ForecastSingleRow]]):

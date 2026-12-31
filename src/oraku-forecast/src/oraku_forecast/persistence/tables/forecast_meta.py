@@ -104,6 +104,7 @@ class ForecastMetaTable(TimescaleTable):
         Get the run_ts of the last run that made a forecast using the same model, horizon and version of the service.
         Runs that failed or crashed don't count, but ones with missing locations do.
         """
+        # TODO not sure if we want to use mlflow run id to identify the model here, make sure it's aligned everywhere
         async with self.connection_pool.connection() as conn:
             cursor = await conn.execute(
                 sql.SQL(

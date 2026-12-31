@@ -288,7 +288,9 @@ postProc = (tables=<-) =>
     ) -> dict[FieldRequest, datetime]:
         """
         Get the time of the latest measurement that has an influence on each of the (aggregated) fields, so you can tell
-        whether querying them again would return anything new. Measurements are assumed to be append-only.
+        whether querying them again would return anything new. Measurements are assumed to be append-only (WHICH
+        IS NOT TRUE, influx can sometimes have hole that are later filled, but it's rare -> cannot cleanly reproduce
+        all forecasts, so simulations will always have small differences to the archived forecasts).
         Fields without any measurements within the lookback are omitted.
         """
         fields = list(dict.fromkeys(fields))

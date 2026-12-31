@@ -13,17 +13,17 @@ The service is started every few minutes (see `deploy/app.json`), but only makes
 2. Store the external forecasts of every location that changed. They are always stored as a whole, with the `run_ts` of the
    run that first got them.
 3. Compare the state of the sources and locations that the model uses with the last run that made a forecast (with the same
-   model, horizon and service version). If none of them changed, stop here. The model isn't even loaded.
+   model, horizon and service version). If none of them changed, stop without loading the model.
 4. Make the forecast and store the state of all sources in `forecast_sources`, one row per run, source and location. This
-   includes the ones the model doesn't use.
+   includes the ones the model doesn't use for completeness and option to faithfully simulate forecasts later.
 
 So `meteotest` and `bafu_flow` can contain a `run_ts` without a forecast, if only something changed that the model doesn't use.
-Measurements are checked per variable, but Meteotest only per location, because all its variables change together.
+Measurements are checked per variable, but Meteotest only per location, because all its variables change together as far as the data shows.
 
 What `state` means depends on the source:
 
 - `meteotest` and `bafu_flow`: the `run_ts` in the table of the same name.
-- Measurements, e.g. `hydro/temperature:first_1h`: the time of the latest one that has an influence on the hourly value. Most of
+- Measurements from influx, e.g. `hydro/temperature:first_1h`: the time of the latest one that has an influence on the hourly value. Most of
   the measurements (every 10 minutes) don't, so they don't trigger a forecast either.
 
 For example, to get the weather forecasts that a run used:

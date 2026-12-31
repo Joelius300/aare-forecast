@@ -12,7 +12,7 @@ SourceStates = Mapping[tuple[str, str], datetime]
 """
 State of the upstream data by (source, location), both named like in the source. What the state is depends on the source:
 - for archived forecasts (e.g. meteotest), it's the version, i.e. the run_ts in the table with the name of the source
-- for measurements (e.g. hydro/temperature:first_1h), it's the time of the latest one. They are assumed to be append-only.
+- for measurements (e.g. hydro/temperature:first_1h), it's the time of the latest one. For simplicity, treated as append-only.
 """
 
 

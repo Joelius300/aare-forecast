@@ -22,11 +22,12 @@ class OrakuSettings(BaseSettings):
     default_city: str = "bern"
     loki_url: str = ""
     loki_password: str = ""
-    expected_interval_sec: int = (
-        5 * 60
-    )  # interval of the forecast service, but it only makes a forecast if there is new data
+    # minimum time between forecasts = interval of the forecast service, but note that forecasts only happen when upstream is updated
+    expected_interval_sec: int = 5 * 60
     cache_tolerance_sec: int = 60
-    unhealthy_age_sec: int = 75 * 60  # there is new data multiple times per hour, but it can be late
+    # at least every hour the upstream data should change, so if no new forecast was made, something is up.
+    # still adding 15min to the hour gives a bit of leeway if delivery is late
+    unhealthy_age_sec: int = 75 * 60
 
     model_config = SettingsConfigDict(env_prefix="oraku_", env_file=".env")
 

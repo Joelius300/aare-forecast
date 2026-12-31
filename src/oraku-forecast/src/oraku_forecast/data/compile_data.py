@@ -111,7 +111,7 @@ def get_forecast_source_locations(features: FeatureIdentifiers) -> set[str]:
 
 
 def get_measured_fields(features: FeatureIdentifiers) -> list[FieldRequest]:
-    """Get the fields of which measurements are used during inference, including the past of future covariates."""
+    """Get the fields of which influx measurements are used during inference, including the past of future covariates."""
     inputs = [inp for name in all_feature_names(features) for inp in FEATURES[name].inputs]
 
     return list(dict.fromkeys(inp.field for inp in inputs if inp.source != FORECAST))

@@ -118,15 +118,18 @@ async def main_unwrapped(args: CliArgs):
             run_sources_table = RunSourcesTable(conn_pool, RUN_SOURCES_TABLE_NAME)
             await run_sources_table.ensure_table_exists()
 
-            # the service runs much more often than the upstream sources are updated, so only continue if anything is new
-            states = await fetch_source_states(
+            # the service runs much more often than the upstream sources are updated, so only continue if anything is new.
+            # note that this fetches all upstream sources, stores them if there is anything new, and then returns the state!
+            # for influx, it only checks the latest measurements without storing anything, since the inference will pull
+            # from influx directly.
+            states = await updated_sources_get_states(
                 SourceRegistry.configure_sources(conn_pool), measured, list(features.values()), run_ts
             )
             last_run_ts = await metadata_table.get_last_finished(model_meta, args, __version__)
             last_states = await run_sources_table.select_states(last_run_ts) if last_run_ts else {}
             # everything new is already stored at this point, but only what the model uses can lead to a different forecast
-            used = get_used_sources(list(features.values()))
-            updates = [key for key in find_updates(states, last_states) if key in used]
+            model_uses = get_used_sources(list(features.values()))
+            updates = [key for key in find_updates(states, last_states) if key in model_uses]
             if not updates and not args.force:
                 logger.info(f"No relevant updates since the last run ({last_run_ts}), finished in {_since(now)}")
                 return
@@ -168,7 +171,7 @@ async def main_unwrapped(args: CliArgs):
             # - as shown in notebooks 23, simulation with the same input data is largely accurate with minor precision loss (<0.000001°C)
             # - influxdb data is not archived/snapshotted like external data. what was available at run_ts is approximated
             #   by subtracting the known ingestion delays (see as_of), so INPUT DATA CAN STILL DIFFER SLIGHTLY, e.g. if a
-            #   measurement was delayed more than usual or corrected later. for the future, archive influxdb too.
+            #   measurement was delayed more than usual or corrected later. for the future, archive influxdb too (?)
             from tqdm import tqdm
 
             assert args.simulate_runts, "simulation without simulated run_ts??"
@@ -312,30 +315,14 @@ async def make_forecast(
     return predict(model, data, scalers.get("series") if scalers else None, horizon, num_samples, quantiles)
 
 
-def get_used_sources(features: Sequence[FeatureIdentifiers]) -> set[tuple[str, str]]:
-    """
-    Get the (source, location) of everything the model uses, named like in the source states. Measurements are separate
-    for every variable. Weather forecasts are not, but in practice all variables of a location change at the same time.
-    """
-    used: set[tuple[str, str]] = set()
-    for loc_features in features:
-        used |= {_get_state_key(field) for field in get_measured_fields(loc_features)}
-        used |= {
-            (FORECAST_SOURCE_NAME, METEOTEST_LOCATIONS[loc])
-            for loc in get_forecast_source_locations(loc_features)
-            if loc in METEOTEST_LOCATIONS  # otherwise the forecast will fail with a helpful error
-        }
-
-    return used
-
-
-async def fetch_source_states(
+async def updated_sources_get_states(
     sources: Sources, measured: RemoteExistenzStore, features: Sequence[FeatureIdentifiers], run_ts: datetime
 ) -> SourceStates:
     """
-    Get the current state of all upstream sources: external sources are always fetched, regardless of what the model needs,
-    and everything that changed is persisted in the database in the intermediate format. For influx, only check the time
-    of the latest measurements needed by the model. Sources and locations that couldn't be fetched are missing.
+    Fetch all upstream sources, regardless of what the model needs, persist everything that changed in the database,
+    then return the state of the source for change tracking. For efficiency, also checks influx state
+    (only the time of the latest measurements needed by the model since we don't need to archive that).
+    Sources and locations that couldn't be fetched are missing.
     """
     fields = [field for loc_features in features for field in get_measured_fields(loc_features)]
     # fetching sources and persisting them can all be done concurrently, await all together
@@ -401,6 +388,23 @@ async def _fetch_and_store_external(
     versions = await table.insert_changed(df, run_ts)
 
     return {(name, location): version for location, version in versions.items()}
+
+
+def get_used_sources(features: Sequence[FeatureIdentifiers]) -> set[tuple[str, str]]:
+    """
+    Get the (source, location) of everything the model uses, named like in the source states. Measurements are separate
+    for every variable. Weather forecasts are not, but in practice all variables of a location change at the same time.
+    """
+    used: set[tuple[str, str]] = set()
+    for loc_features in features:
+        used |= {_get_state_key(field) for field in get_measured_fields(loc_features)}
+        used |= {
+            (FORECAST_SOURCE_NAME, METEOTEST_LOCATIONS[loc])
+            for loc in get_forecast_source_locations(loc_features)
+            if loc in METEOTEST_LOCATIONS  # otherwise the forecast will fail with a helpful error
+        }
+
+    return used
 
 
 def predict(

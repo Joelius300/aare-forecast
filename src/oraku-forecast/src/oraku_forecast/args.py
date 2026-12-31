@@ -49,7 +49,7 @@ def parse_cli_args() -> CliArgs:
     p.add_argument("--num-samples", default=128, type=int, help="Number of samples to take for probabilistic forecasts")
     p.add_argument(
         "--quantiles",
-        default=(0.1, 0.25, 0.75, 0.9),  # 50% and 80% confidence bands
+        default=(0.1, 0.25, 0.75, 0.9),  # 50% and 80% confidence bands, need to update API's VARIABLE_QUANTILES if you change this
         type=float,
         nargs="*",
         help="Quantiles to store in addition to the median, each in its own column. New ones are added to the table "

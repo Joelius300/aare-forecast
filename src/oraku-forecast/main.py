@@ -362,7 +362,7 @@ def predict(
     if not isinstance(pred, TimeSeries):
         raise TypeError(f"Model returned '{type(pred)}' instead of TimeSeries.")
 
-    quantile_preds = to_quantile_forecasts(pred, quantiles)
+    quantile_preds = to_quantile_forecasts(pred, quantiles)  # must split into multiple series to inverse transform
     if missing := [q for q in quantiles if q not in quantile_preds]:
         logger.warning(f"Model doesn't predict these quantiles, storing the forecast without them: {missing}")
 
@@ -374,12 +374,14 @@ def predict(
 
         return fc.to_dataframe()
 
-    dfs = [_to_df(to_point_forecast(pred))]
+    dfs = [_to_df(to_point_forecast(pred))]  # first entry is the point forecast (median if probabilistic)
+    # then add all the inverse transformed quantiles
     for q, fc in quantile_preds.items():
         df = _to_df(fc)
         df.columns = [get_quantile_column(str(col), q) for col in df.columns]
         dfs.append(df)
 
+    # combine all transformed quantiles back into a single df
     df = pd.concat(dfs, axis=1).reset_index(names="time")
     if df.isna().any(axis=None):
         raise ValueError("Model returned missing values")

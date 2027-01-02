@@ -46,7 +46,11 @@ def get_inference_data(
     """
     Fetch the data required to make a forecast at run_ts for the next horizon hours.
     Set as_of when simulating a run in the past, to only use the data that was available back then.
+    Takes as many measurements/inputs as possible from a minimum of the model's "min_target_lag" up to a maximum of the
+    model's "get_context_len()".
     Raises if there are gaps in the data, unless the model supports missing values (then they are NaN).
+    If the model does support missing values, this function ensures the last measurement isn't too old
+    (see MAX_TARGET_AGE).
     """
     # reminder to self: the min in min_target_lag means it's a lower value and further back,
     # it's NOT the minimum it will look back (it's actually the maximum/furthest it will look back)

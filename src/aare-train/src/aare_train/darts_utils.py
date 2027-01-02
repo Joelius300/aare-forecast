@@ -65,32 +65,6 @@ def to_ts(df: pd.DataFrame | pd.Series, col: str | list[str] | None = None, freq
     return ts
 
 
-def get_context_len(model: ForecastingModel) -> int:
-    """Get the context length of a forecasting model (the maximum if it supports variable lengths)"""
-    # written before I realized that extreme_lags[0] should equal the context length, but now incorporated
-    extreme_lags = model.extreme_lags
-    abs_min_target_lag = abs(extreme_lags[0]) if extreme_lags[0] is not None else None
-    if hasattr(model, "context_length"):
-        context_len = model.context_length  # pyright: ignore [reportAttributeAccessIssue, reportUnknownMemberType]
-    elif hasattr(model, "input_chunk_length"):
-        context_len = model.input_chunk_length  # pyright: ignore [reportAttributeAccessIssue, reportUnknownMemberType]
-    else:
-        context_len = abs_min_target_lag
-
-    if context_len is None:
-        raise ValueError("Could not determine context_len of model")
-
-    assert isinstance(context_len, int), "context_len is not int"
-
-    # torch models with a variable context length only require (and indicate) the minimum
-    min_context_len = getattr(model, "min_input_chunk_length", context_len)
-    assert abs_min_target_lag is None or min_context_len == abs_min_target_lag, (
-        "Context Length must be indicated by extreme_lags[0]"
-    )
-
-    return context_len
-
-
 def get_data_stats(train_target_subs: list[TimeSeries], val_target_subs: list[TimeSeries]):
     """Get some train/val data stats for logging."""
     train_lens = [len(x) for x in train_target_subs]
@@ -159,19 +133,38 @@ def model_needs_fc(model: GlobalForecastingModel):
     return True
 
 
+def get_context_len(model: ForecastingModel) -> int:
+    """Get the context length of a forecasting model for inference (the maximum if it supports variable lengths)."""
+    if hasattr(model, "context_length"):
+        # for our own wrappers and such
+        context_len = model.context_length  # pyright: ignore [reportAttributeAccessIssue, reportUnknownMemberType]
+    elif hasattr(model, "input_chunk_length"):
+        # for torch models, including those with variable input lengths like Chronos, where min_input_chunk_length
+        # indicates the minimum required and input_chunk_length indicates the maximum allowed.
+        context_len = model.input_chunk_length  # pyright: ignore [reportAttributeAccessIssue, reportUnknownMemberType]
+    else:
+        min_target_lag_raw = model.extreme_lags[0]
+        context_len = abs(min_target_lag_raw) if min_target_lag_raw is not None else None
+
+    if context_len is None:
+        raise ValueError("Could not determine context_len of model")
+
+    assert isinstance(context_len, int), "context_len is not int"
+
+    return context_len
+
+
 def get_model_min_len(model: GlobalForecastingModel):
     """
     Get the minimum required length of a training series so that darts has all required
     past data plus all the true future values required to calculate a loss.
-    Darts already does something like this internally, so often times it doesn't seem necessary to filter beforehand,
-    but apparently it can still fail for some reason, so we have to manually filter first.
+    Darts raises if any of the training series is too short instead of skipping it, so we have to manually filter first.
     """
-    from darts.models import RNNModel
-
-    if isinstance(model, RNNModel):
-        return model.training_length
-
-    # also includes the output chunk, otherwise there wouldn't be a single complete training sample
+    # the minimum the model has to look back. For models with a fixed context length, that's also the maximum context
+    # length. Models with a variable one (e.g. Chronos-2 with input_chunk_length=(min, max)) only indicate the minimum here,
+    # which is what we want, because shorter series are still usable for training. See get_context_len for the maximum.
+    # min_train_series_length also includes the output chunk (for torch models it's min context + output chunk),
+    # otherwise there wouldn't be a single complete training sample.
     return max(abs(model.extreme_lags[0] or 0), model.min_train_series_length)
 
 

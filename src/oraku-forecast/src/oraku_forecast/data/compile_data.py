@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 # how many extra hours to fetch to be sure we got everything
 EXTRA_HOURS = 2
 
-MAX_TARGET_AGE = timedelta(hours=24)
+# TODO maybe make this configurable in the forecast service?
+MAX_TARGET_AGE = timedelta(hours=6)
 """
 Don't make a forecast if the last measurement of the target is older. Only relevant for models that support missing
 values, all others need complete data up to the last hour. They forecast from the last measurement on, so without a limit
@@ -89,9 +90,9 @@ def get_inference_data(
     return cast(InferenceData, series)  # pyright: ignore[reportInvalidCast]
 
 
-def get_forecast_locations(features: FeatureIdentifiers) -> set[str]:
+def get_forecast_source_locations(features: FeatureIdentifiers) -> set[str]:
     """
-    Get the (uppercase) locations of which forecasts are used during inference.
+    Get the (uppercase) locations of which forecasts from forecast sources are used during inference.
     Targets and past covariates only use forecasts if it's explicitly requested.
     """
     future = features.get("future") or []

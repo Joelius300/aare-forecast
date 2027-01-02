@@ -34,7 +34,7 @@ from aare_train.params import set_params_file
 from aare_train.storage.metadata import AareModel
 from aare_train.storage.model import get_required_sources, load_model
 from oraku_forecast.args import CliArgs, parse_cli_args
-from oraku_forecast.data.compile_data import get_forecast_locations, get_inference_data, scale_inference_data
+from oraku_forecast.data.compile_data import get_forecast_source_locations, get_inference_data, scale_inference_data
 from oraku_forecast.data.forecast_table_source import ForecastTableSource
 from oraku_forecast.data.inference_data import InferenceData
 from oraku_forecast.data.sources import build_inference_sources
@@ -244,7 +244,7 @@ async def forecast_once(
 def assert_forecasts_archived(features: FeatureIdentifiers, archived_locations: set[str]):
     """Raise if a required forecast wasn't stored in this run, it would silently fall back to one of an earlier run."""
     missing = {
-        loc for loc in get_forecast_locations(features) if METEOTEST_LOCATIONS.get(loc) not in archived_locations
+        loc for loc in get_forecast_source_locations(features) if METEOTEST_LOCATIONS.get(loc) not in archived_locations
     }
     if missing:
         raise ValueError(

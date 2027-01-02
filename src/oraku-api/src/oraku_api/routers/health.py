@@ -40,7 +40,7 @@ async def get_health(
 
     # if a cache is stale, we need to fetch from the database.
     # in case the database has issues, this will cause an exception and the health endpoint will return a 500 status.
-    # manually invoking open_db (wrapped in asynccontextmanager for convenience) avoids cost in fast past (cache hit).
+    # manually invoking open_db (wrapped in asynccontextmanager for convenience) avoids cost in fast path (cache hit).
     missing_cities: list[str] = []
     async with asynccontextmanager(open_db)(request) as conn:
         for city in stale_cities:

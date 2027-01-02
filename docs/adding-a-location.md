@@ -1,5 +1,7 @@
 # Adding a location
 
+> This was mostly AI generated during implementation. It's correct and seems comprehensive, but wording is sloppy and some parts are redundant I believe. Will revisit when actually adding more locations.
+
 Checklist for forecasting the water temperature of another city. `xyz` is its lowercase alias, e.g. `thun`. Thun was the
 first one after Bern, so [notebook 34](../notebooks/34_multi-location.py) is a good example for the data and evaluation parts.
 Background and open tasks are in [#21](https://github.com/Joelius300/aare-forecast/issues/21).

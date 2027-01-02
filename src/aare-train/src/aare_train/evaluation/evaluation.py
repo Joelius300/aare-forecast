@@ -216,7 +216,8 @@ def _evaluate_model(
 
     hf_df = hf_to_table(hf, tz, run_ts_delta)
     hf_df = join_true_data(hf_df, val, tz)
-    # with missing values in val, only evaluate the forecasts where everything was measured (like without them)
+    # if val has missing values, only evaluate the forecasts where all of the actual values were measured. This is already
+    # guaranteed if val was split on gaps, because then no forecast can span a gap, but not for models that allow NaNs.
     complete = hf_df["actual"].notna().to_numpy().reshape(len(hf), -1).all(axis=1)
     hf_df = hf_df[complete.repeat(len(hf_df) // len(hf))].reset_index(drop=True)
     hf = [to_point_forecast(fc) for fc in itertools.compress(hf, complete)]

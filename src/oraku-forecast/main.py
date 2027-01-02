@@ -202,13 +202,14 @@ async def forecast_once(
             # always fetch and archive every external source, regardless of what the model needs
             archived = await archive_external_data(SourceRegistry.configure_sources(conn_pool), run_ts)
         except Exception as e:
-            logger.exception("Couldn't finish the forecast run.")
+            logger.exception("Couldn't fetch and archive the external data.")
             return None, str(e), "failure"
 
     forecasts: list[pd.DataFrame] = []
     errors: list[str] = []
     for location, loc_features in features.items():
         try:
+            # ensure all forecast sources that the model needs for forecasting this location were pulled and archived
             if archived is not None:
                 assert_forecasts_archived(loc_features, archived[FORECAST_SOURCE_NAME])
 
@@ -234,7 +235,7 @@ async def forecast_once(
     if not forecasts:
         return None, error, "failure"
 
-    # they may start at different times if the measurements of one location are delayed
+    # forecasts may start at different times if the measurements of one location are delayed
     forecast = join_many(*forecasts, on="time")
     forecast["run_ts"] = run_ts
 

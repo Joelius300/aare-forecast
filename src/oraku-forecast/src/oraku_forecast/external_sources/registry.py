@@ -4,7 +4,7 @@ from typing import TypedDict
 from psycopg_pool import AsyncConnectionPool
 
 from aare.constants import LOC_BERN, LOC_BIEL, LOC_BRGG, LOC_HAGN, LOC_INT, LOC_THUN
-from aare_timescale.timescale_table import TimescaleTable
+from aare_timescale.archive_table import ArchiveTable
 from oraku_forecast.external_sources.bafu_flow import BafuFlowSource
 from oraku_forecast.external_sources.external_source import ExternalSource
 from oraku_forecast.external_sources.meteotest import MeteoTestSource
@@ -14,7 +14,7 @@ from oraku_forecast.persistence.tables.meteotest import MeteotestTable
 
 class SourceTuple(TypedDict):
     source: ExternalSource
-    table: TimescaleTable
+    table: ArchiveTable
 
 
 Sources = dict[str, SourceTuple]

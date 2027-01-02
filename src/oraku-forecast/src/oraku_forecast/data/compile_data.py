@@ -10,6 +10,7 @@ from darts.models.forecasting.forecasting_model import GlobalForecastingModel
 from darts.utils.ts_utils import retain_period_common_to_all
 
 from aare.data_source import FORECAST, MEASURED, DataSource
+from aare.field_request import FieldRequest
 from aare.pd_utils import to_utc
 from aare_train.compat.types import DataTransformers
 from aare_train.darts_utils import get_context_len
@@ -107,6 +108,13 @@ def get_forecast_source_locations(features: FeatureIdentifiers) -> set[str]:
         for is_future, inp in inputs
         if inp.source == FORECAST or (is_future and inp.source != MEASURED)
     }
+
+
+def get_measured_fields(features: FeatureIdentifiers) -> list[FieldRequest]:
+    """Get the fields of which influx measurements are used during inference, including the past of future covariates."""
+    inputs = [inp for name in all_feature_names(features) for inp in FEATURES[name].inputs]
+
+    return list(dict.fromkeys(inp.field for inp in inputs if inp.source != FORECAST))
 
 
 def _get_start(run_ts: datetime, min_lag: int) -> datetime:

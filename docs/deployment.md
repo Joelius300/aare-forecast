@@ -36,6 +36,12 @@ back to a model that only supports Bern, set `ORAKU_AVAILABLE_CITIES` to a json 
 The forecast service adds a (nullable) column to `forecast_temp` for every quantile in `ORAKU_QUANTILES` when it stores a
 forecast. The API fails if a column it selects doesn't exist, so deploy the forecast service first and wait for a run.
 
+### Forecast schedule
+
+The forecast service runs every 5 minutes, but only makes a forecast if there is new data, see its
+[README](../src/oraku-forecast/README.md#when-is-a-forecast-made). A new model or service version always makes one on its
+first run. If you change the schedule, also check `ORAKU_EXPECTED_INTERVAL_SEC` and `ORAKU_UNHEALTHY_AGE_SEC` of the API.
+
 ## Executing dokku commands
 
 Either open an interactive shell/prompt with

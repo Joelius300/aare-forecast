@@ -95,8 +95,8 @@ api:
   uv run uvicorn main:app --host 0.0.0.0 --port 8080 --reload
 
 [group('run')]
-forecast:
-  uv run src/oraku-forecast/main.py
+forecast *FLAGS:
+  uv run src/oraku-forecast/main.py {{FLAGS}}
 
 [group('run')]
 influx2pg:

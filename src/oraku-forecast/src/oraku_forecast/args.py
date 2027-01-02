@@ -19,6 +19,7 @@ class CliArgs:
     simulation_file: str | None
     num_samples: int
     quantiles: Sequence[float]
+    force: bool
     logging_level: str
     loki_url: str | None
     loki_password: str | None
@@ -54,6 +55,11 @@ def parse_cli_args() -> CliArgs:
         nargs="*",
         help="Quantiles to store in addition to the median, each in its own column. New ones are added to the table "
         + "automatically, but the API only returns the default ones and needs their columns to exist.",
+    )
+    p.add_argument(
+        "--force",
+        action="store_true",
+        help="Make a forecast even if none of the upstream sources changed since the last one.",
     )
     p.add_argument("--logging-level", default="INFO", type=str, help="Logging level for logging module")
     p.add_argument("--loki-url", default=None, type=str, help="Base URL for the loki instance")

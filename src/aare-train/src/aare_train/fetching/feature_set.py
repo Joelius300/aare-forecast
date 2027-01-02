@@ -109,7 +109,7 @@ class FeatureSet:
         components = targets + (pc or []) + (fc or [])
         # align times globally (only start and end, gaps are ignored)
         if self._keep_gaps:
-            # keep the full target even if some covariates are only available for a part of it (e.g. flow)
+            # keep the full target even if some covariates are only available for a part of it (e.g. flow forecast)
             components = [align_to(c, targets[0]) for c in components]
         else:
             components = retain_period_common_to_all(components)
